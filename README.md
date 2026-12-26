@@ -31,8 +31,10 @@ Tested on a Galaxy S22+ with Android 16 on December 26, 2026:
 | Seeking | Works, 1 to 2 seconds |
 | YouTube live stream with live chat | Works in a short test |
 | Rumble live stream with live chat | Works in a short test |
-| Playback with the screen off | Works for almost 3 minutes. A longer test is still to do |
+| Playback with the screen off | Works |
 | YouTube without SABR | Failed in the first test, cause not yet known |
+
+The recommendation engine is written and tested on a computer, but not connected to the app yet.
 
 Everything else under [Planned features](#planned-features) is still to be built.
 
@@ -41,6 +43,8 @@ Everything else under [Planned features](#planned-features) is still to be built
 | Module | Purpose |
 |---|---|
 | `:app` | User interface and, for now, the feasibility test |
+| `:core:model` | Shared data types |
+| `:core:recommend` | Recommendation engine, plain Kotlin with no Android or network code |
 | `:source:youtube` | YouTube streams and live chat |
 | `:source:rumble` | Rumble streams and live chat |
 | `third_party/PipePipeExtractor` | YouTube page parsing, as a git submodule |
@@ -52,6 +56,17 @@ WebView on the phone, not on anyone's server.
 
 **Rumble** pages and chat are read with ordinary requests. Stream addresses are requested from
 inside a real rumble.com page in a WebView when Rumble refuses ordinary requests.
+
+**Recommendations** are computed on the phone. Each video is scored on how much you enjoy its
+channel and topics, how fresh it is, and a few smaller signals. The feed is then built one video
+at a time under fixed rules:
+
+- never two videos in a row from one channel, and at most 2 in any 10
+- 3 to 6 videos per channel per day, depending on how much you like it, even if you refresh
+- a topic ranks lower the more of the feed it already fills
+- videos you keep scrolling past fade away
+
+If there isn't enough to show, the feed gets shorter instead of breaking the channel rules.
 
 ## Building
 
@@ -80,6 +95,8 @@ adb install -r app/build/outputs/apk/debug/app-debug.apk
 Release builds are signed when `keystore.properties` exists in the project root with
 `storeFile`, `storePassword`, `keyAlias` and `keyPassword`. Neither that file nor the keystore
 belongs in git.
+
+Run the recommendation tests with `./gradlew :core:recommend:test`.
 
 ### Running the feasibility test from a computer
 

@@ -28,6 +28,8 @@ dependencyResolutionManagement {
 
 rootProject.name = "Bowerbird"
 include(":app")
+include(":core:model")
+include(":core:recommend")
 include(":source:youtube")
 include(":source:rumble")
 
