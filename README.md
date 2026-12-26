@@ -1,58 +1,63 @@
+<img src="docs/icon.svg" alt="" width="96">
+
 # Bowerbird
 
-A personal Android app for watching YouTube and Rumble in one place, with a feed that
-adapts to what you actually watch and is never flooded by a single channel.
+A personal Android app for watching YouTube, and later Rumble, with a feed that adapts to what
+you actually watch and is never flooded by a single channel.
 
 Bowerbird is for sideloading. It is not on any app store, has no server, and keeps your
-history on your phone.
+history on your phone. It is named after the bird that collects things it likes.
 
-> **Status: early development.** The current build is a feasibility test with a plain test
-> screen, not a usable app yet. See [Status](#status).
+> **Status: early development.** The YouTube part is usable. Sign-in, importing and Rumble are
+> still to come. See [Status](#status).
 
-## Planned features
+## Features
 
 - **For you:** a personal feed, mostly from your subscriptions, with limits on how often any
   one channel can appear.
 - **New to you:** recommendations from channels you don't subscribe to.
 - **Subscriptions:** a plain chronological list, with no algorithm.
-- **Live:** live streams from YouTube and Rumble, with chat.
-- Background playback with the screen off, and picture-in-picture.
-- Importing subscriptions, likes and the last 30 days of watch history, so the feed is
-  personal from the start.
-- An explanation for every recommendation.
+- **Search, channel pages and history.** You can remove single videos or everything.
+- **Live streams** with live chat.
+- **Background playback** with the screen off, picture-in-picture, and a mini-player.
+- **Why am I seeing this?** shows the real numbers behind every recommendation.
+- Up to 1080p on Wi-Fi, and up to 720p on mobile data.
+- Opens YouTube links that you tap or share.
+
+Subscriptions are kept in the app for now, not in your YouTube account.
 
 ## Status
 
-Tested on a Galaxy S22+ with Android 16 on December 26, 2026:
+Tested on a Galaxy S22+ with Android 16 on December 26, 2026. Everything under
+[Features](#features) works there, but it has not had long-term use yet.
 
-| Feature | Result |
-|---|---|
-| YouTube video at 1080p through SABR | Works. A 10½-minute video played to the end without stalling |
-| Seeking | Works, 1 to 2 seconds |
-| YouTube live stream with live chat | Works in a short test |
-| Rumble live stream with live chat | Works in a short test |
-| Playback with the screen off | Works |
-| YouTube without SABR | Failed in the first test, cause not yet known |
+Still to come:
 
-The recommendation engine is written and tested on a computer, but not connected to the app yet.
-
-Everything else under [Planned features](#planned-features) is still to be built.
+- Signing in, and importing subscriptions, likes and the last 30 days of watch history
+- Sending chat messages, and a list of live streams
+- Rumble in the app. Playing its live streams and reading its chat already worked in a test
+- Settings, backup, signed releases and an update check
+- Letting the ranking weights adjust to you. For now only your tastes are learned
 
 ## How it works
 
 | Module | Purpose |
 |---|---|
-| `:app` | User interface and, for now, the feasibility test |
+| `:app` | User interface |
 | `:core:model` | Shared data types |
+| `:core:data` | Database, subscriptions and history |
+| `:core:player` | Playback, also in the background |
 | `:core:recommend` | Recommendation engine, plain Kotlin with no Android or network code |
-| `:source:youtube` | YouTube streams and live chat |
-| `:source:rumble` | Rumble streams and live chat |
+| `:source:api` | The interface that every video source implements |
+| `:source:youtube` | YouTube search, channels, streams and live chat |
+| `:source:rumble` | Rumble streams and live chat, not connected to the app yet |
 | `third_party/PipePipeExtractor` | YouTube page parsing, as a git submodule |
 
 **YouTube** is played through SABR, the streaming protocol YouTube's own players use. The
 extractor and SABR code come from [PipePipe](https://github.com/InfinityLoop1308/PipePipe).
 The player side was ported from ExoPlayer 2 to Media3. YouTube's player JavaScript runs in a
-WebView on the phone, not on anyone's server.
+WebView on the phone, not on anyone's server. If SABR fails, the app falls back to direct
+stream addresses.
 
 **Rumble** pages and chat are read with ordinary requests. Stream addresses are requested from
 inside a real rumble.com page in a WebView when Rumble refuses ordinary requests.
@@ -70,7 +75,7 @@ If there isn't enough to show, the feed gets shorter instead of breaking the cha
 
 ## Building
 
-You need Android Studio (its bundled JDK 25 works) and the Android SDK with platform 37.0.
+You need Android Studio (its bundled JDK 25 works) and the Android SDK with platform 37.1.
 
 ```sh
 git clone --recurse-submodules <repository>
@@ -96,18 +101,25 @@ Release builds are signed when `keystore.properties` exists in the project root 
 `storeFile`, `storePassword`, `keyAlias` and `keyPassword`. Neither that file nor the keystore
 belongs in git.
 
-Run the recommendation tests with `./gradlew :core:recommend:test`.
-
-### Running the feasibility test from a computer
+### Tests
 
 ```sh
-adb shell "am start -n se.cuplex.bowerbird.debug/se.cuplex.bowerbird.MainActivity \
-  --es url 'https://www.youtube.com/watch?v=aqz-KE-bpKQ' --es client SABR --ez mute true"
-adb logcat -s BowerbirdSpike
+./gradlew :core:recommend:test :core:data:testDebugUnitTest
 ```
 
-`client` is `SABR`, `VISION_OS`, `TV` or `RUMBLE`. With `RUMBLE`, leave out `url` to play the
-first live stream found.
+These tests talk to the real YouTube, and quickly show whether it changed something:
+
+```sh
+./gradlew :source:youtube:testDebugUnitTest -Plive
+```
+
+To open a video from a computer, without sound in debug builds:
+
+```sh
+adb shell "am start -a android.intent.action.VIEW -d 'https://youtu.be/aqz-KE-bpKQ' \
+  --ez mute true se.cuplex.bowerbird.debug"
+adb logcat -s BowerbirdPlayer
+```
 
 ## Good to know
 
@@ -120,3 +132,6 @@ first live stream found.
 
 [GPL-3.0](LICENSE), because Bowerbird includes code from PipePipe. If you give someone the
 app, you must also offer them its source code. Ported files name their origin at the top.
+
+Titles are set in [Bricolage Grotesque](https://github.com/ateliertriay/bricolage), under the
+[SIL Open Font License](third_party/fonts/BricolageGrotesque-OFL.txt).

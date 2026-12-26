@@ -1,0 +1,95 @@
+package se.cuplex.bowerbird.data
+
+import androidx.room.Embedded
+import androidx.room.Entity
+import androidx.room.Index
+import androidx.room.PrimaryKey
+import androidx.room.TypeConverter
+import se.cuplex.bowerbird.model.Channel
+import se.cuplex.bowerbird.model.Reaction
+import se.cuplex.bowerbird.model.Video
+import java.time.Instant
+
+@Entity(tableName = "videos", indices = [Index("channelId"), Index("publishedAt")])
+data class VideoRow(
+    @PrimaryKey val id: String,
+    val channelId: String,
+    val channelName: String,
+    val title: String,
+    val publishedAt: Instant?,
+    val durationSeconds: Long?,
+    val tags: List<String>,
+    val category: String?,
+    val viewCount: Long?,
+    val isLive: Boolean,
+    val isShort: Boolean,
+    val thumbnailUrl: String?,
+    val updatedAt: Instant,
+    /** When it last turned up as a suggestion next to something the user watched. */
+    val discoveredAt: Instant?,
+) {
+    fun toVideo() = Video(
+        id, channelId, channelName, title, publishedAt, durationSeconds, tags, category,
+        viewCount, isLive, isShort, thumbnailUrl,
+    )
+}
+
+@Entity(tableName = "channels")
+data class ChannelRow(
+    @PrimaryKey val id: String,
+    val name: String,
+    val avatarUrl: String?,
+    val subscriberCount: Long?,
+    /** Null when not subscribed. */
+    val subscribedAt: Instant?,
+    val isBlocked: Boolean = false,
+    /** When new uploads were last fetched. */
+    val checkedAt: Instant? = null,
+) {
+    fun toChannel() = Channel(id, name, avatarUrl, subscriberCount)
+}
+
+/** One viewing, or one explicit reaction. */
+@Entity(tableName = "events", indices = [Index("videoId"), Index("at")])
+data class EventRow(
+    @PrimaryKey(autoGenerate = true) val id: Long = 0,
+    val videoId: String,
+    val at: Instant,
+    val watchedSeconds: Long?,
+    val reaction: Reaction,
+)
+
+@Entity(tableName = "impressions", indices = [Index("at")])
+data class ImpressionRow(
+    @PrimaryKey(autoGenerate = true) val id: Long = 0,
+    val videoId: String,
+    val channelId: String,
+    val at: Instant,
+)
+
+/** Where to resume a video that was not finished. */
+@Entity(tableName = "positions")
+data class PositionRow(
+    @PrimaryKey val videoId: String,
+    val positionMs: Long,
+    val updatedAt: Instant,
+)
+
+data class EventWithVideo(
+    @Embedded(prefix = "event_") val event: EventRow,
+    @Embedded val video: VideoRow,
+)
+
+internal class Converters {
+    @TypeConverter
+    fun instantToMillis(value: Instant?): Long? = value?.toEpochMilli()
+
+    @TypeConverter
+    fun millisToInstant(value: Long?): Instant? = value?.let(Instant::ofEpochMilli)
+
+    @TypeConverter
+    fun tagsToText(value: List<String>): String = value.joinToString("\n")
+
+    @TypeConverter
+    fun textToTags(value: String): List<String> = value.split('\n').filter(String::isNotEmpty)
+}

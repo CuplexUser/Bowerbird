@@ -1,7 +1,7 @@
 [versions]
 agp = "9.5.1"
 kotlin = "2.4.21"
-composeBom = "2026.09.00"
+composeBom = "2026.12.00"
 activityCompose = "1.13.0"
 lifecycle = "2.11.0"
 coreKtx = "1.19.1"
@@ -12,6 +12,10 @@ webkit = "1.18.0"
 desugar = "2.1.5"
 nanojson = "1d9e1aea9049fc9f85e68b43ba39fe7be1c1f751"
 junit = "4.13.2"
+ksp = "2.3.16"
+room = "2.8.5"
+coil = "3.7.0"
+json = "20261213"
 
 [libraries]
 androidx-core-ktx = { module = "androidx.core:core-ktx", version.ref = "coreKtx" }
@@ -35,9 +39,19 @@ nanojson = { module = "com.github.TeamNewPipe:nanojson", version.ref = "nanojson
 # Resolved from third_party/PipePipeExtractor through includeBuild, so the version is ignored.
 pipepipe-extractor = { module = "com.github.InfinityLoop1308.PipePipeExtractor:extractor", version = "submodule" }
 junit = { module = "junit:junit", version.ref = "junit" }
+room-runtime = { module = "androidx.room:room-runtime", version.ref = "room" }
+room-ktx = { module = "androidx.room:room-ktx", version.ref = "room" }
+room-compiler = { module = "androidx.room:room-compiler", version.ref = "room" }
+coil-compose = { module = "io.coil-kt.coil3:coil-compose", version.ref = "coil" }
+coil-network = { module = "io.coil-kt.coil3:coil-network-okhttp", version.ref = "coil" }
+# Android's own org.json is only a stub in tests that run on a computer.
+json = { module = "org.json:json", version.ref = "json" }
+coroutines-core = { module = "org.jetbrains.kotlinx:kotlinx-coroutines-core", version.ref = "coroutines" }
 
 [plugins]
 android-application = { id = "com.android.application", version.ref = "agp" }
 android-library = { id = "com.android.library", version.ref = "agp" }
 kotlin-compose = { id = "org.jetbrains.kotlin.plugin.compose", version.ref = "kotlin" }
+ksp = { id = "com.google.devtools.ksp", version.ref = "ksp" }
+room = { id = "androidx.room", version.ref = "room" }
 kotlin-jvm = { id = "org.jetbrains.kotlin.jvm", version.ref = "kotlin" }

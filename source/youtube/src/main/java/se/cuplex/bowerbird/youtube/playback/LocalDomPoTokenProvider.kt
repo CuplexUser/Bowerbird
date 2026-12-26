@@ -550,6 +550,10 @@ private class PersistentMintSession private constructor(
     }
 }
 
+/**
+ * Not a secret: this is Google's public web key for its bot check, the same for everyone. It is
+ * also published in BgUtils, NewPipe and PipePipe, so secret scanners can ignore it.
+ */
 private const val LOCAL_DOM_GOOGLE_API_KEY =
     "AIzaSyDyT5W0Jh49F30Pqqtyfdf7pDLFKLJoAnw"
 

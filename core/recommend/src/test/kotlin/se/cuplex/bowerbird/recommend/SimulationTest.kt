@@ -72,11 +72,11 @@ class SimulationTest {
                     expected -= 1
                 }
             }
-            val recent = published.filter { it.publishedAt > now.minusSeconds(7 * 86_400L) }
+            val recent = published.filter { it.publishedAt!! > now.minusSeconds(7 * 86_400L) }
             val recommendations = if (chronological) {
                 val seen = user.history.map { it.video.id }.toSet()
                 recent.filter { it.channelId in subscriptions && it.id !in seen }
-                    .sortedByDescending { it.publishedAt }.take(10).map { it to null }
+                    .sortedByDescending { it.publishedAt!! }.take(10).map { it to null }
             } else {
                 Recommender(ranker, zone = ZoneOffset.UTC).forYou(recent, user, now, 10)
                     .map { it.video to it.features }

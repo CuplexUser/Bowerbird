@@ -15,7 +15,7 @@ val keystoreProperties = Properties().apply {
 android {
     namespace = "se.cuplex.bowerbird"
     compileSdk {
-        version = release(37)
+        version = release(37) { minorApiLevel = 1 }
     }
 
     defaultConfig {
@@ -23,7 +23,7 @@ android {
         minSdk = 26
         targetSdk = 36
         versionCode = 1
-        versionName = "0.0.1"
+        versionName = "0.1.0"
     }
 
     signingConfigs {
@@ -52,6 +52,7 @@ android {
     }
     buildFeatures {
         compose = true
+        buildConfig = true
     }
     packaging {
         resources.excludes += setOf("META-INF/*.md", "META-INF/LICENSE*", "META-INF/NOTICE*", "META-INF/versions/9/OSGI-INF/**", "META-INF/DEPENDENCIES")
@@ -60,17 +61,19 @@ android {
 
 dependencies {
     coreLibraryDesugaring(libs.desugar)
+    implementation(project(":core:data"))
+    implementation(project(":core:player"))
     implementation(project(":source:youtube"))
-    implementation(project(":source:rumble"))
     implementation(libs.androidx.core.ktx)
     implementation(libs.androidx.activity.compose)
     implementation(libs.androidx.lifecycle.runtime.compose)
+    implementation(libs.androidx.lifecycle.viewmodel.compose)
     implementation(platform(libs.androidx.compose.bom))
     implementation(libs.androidx.compose.ui)
     implementation(libs.androidx.compose.foundation)
     implementation(libs.androidx.compose.material3)
-    implementation(libs.media3.hls)
-    implementation(libs.media3.session)
+    implementation(libs.coil.compose)
+    implementation(libs.coil.network)
     implementation(libs.media3.ui)
     implementation(libs.coroutines.android)
 }

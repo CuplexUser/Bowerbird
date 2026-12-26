@@ -10,17 +10,11 @@ import okhttp3.Request
 import okhttp3.RequestBody.Companion.toRequestBody
 import org.json.JSONArray
 import org.json.JSONObject
-
-data class YouTubeChatMessage(
-    val id: String,
-    val author: String,
-    val text: String,
-    val paidAmount: String?,
-)
+import se.cuplex.bowerbird.model.ChatMessage
 
 /** Reads public live chat anonymously, at the pace YouTube asks for. */
-class YouTubeChat {
-    fun messages(videoId: String): Flow<YouTubeChatMessage> = flow {
+internal class YouTubeChat {
+    fun messages(videoId: String): Flow<ChatMessage> = flow {
         val page = get("https://www.youtube.com/live_chat?is_popout=1&v=$videoId")
         val key = find(page, "\"INNERTUBE_API_KEY\":\"([^\"]+)\"")
         val version = find(page, "\"INNERTUBE_CLIENT_VERSION\":\"([^\"]+)\"")
@@ -56,7 +50,7 @@ class YouTubeChat {
             data.optLong("timeoutMs", 1_000).coerceIn(500, 15_000)
     }
 
-    private fun parse(actions: JSONArray?): List<YouTubeChatMessage> {
+    private fun parse(actions: JSONArray?): List<ChatMessage> {
         if (actions == null) return emptyList()
         return (0 until actions.length()).mapNotNull { index ->
             val item = actions.getJSONObject(index).optJSONObject("addChatItemAction")
@@ -64,7 +58,7 @@ class YouTubeChat {
             val paid = item.optJSONObject("liveChatPaidMessageRenderer")
             val message = item.optJSONObject("liveChatTextMessageRenderer") ?: paid
                 ?: return@mapNotNull null
-            YouTubeChatMessage(
+            ChatMessage(
                 message.getString("id"),
                 message.optJSONObject("authorName")?.optString("simpleText").orEmpty(),
                 runs(message.optJSONObject("message")),
@@ -73,12 +67,17 @@ class YouTubeChat {
         }
     }
 
-    private fun runs(message: JSONObject?): String {
+    internal fun runs(message: JSONObject?): String {
         val runs = message?.optJSONArray("runs") ?: return ""
         return (0 until runs.length()).joinToString("") { index ->
             val run = runs.getJSONObject(index)
-            run.optJSONObject("emoji")?.optJSONArray("shortcuts")?.optString(0)
-                ?: run.optString("text")
+            val emoji = run.optJSONObject("emoji") ?: return@joinToString run.optString("text")
+            // For ordinary emoji the ID is the character itself. Channel emoji are pictures.
+            if (emoji.optBoolean("isCustomEmoji")) {
+                emoji.optJSONArray("shortcuts")?.optString(0).orEmpty()
+            } else {
+                emoji.optString("emojiId")
+            }
         }
     }
 

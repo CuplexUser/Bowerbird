@@ -1,0 +1,226 @@
+package se.cuplex.bowerbird.player
+
+import android.content.ComponentName
+import android.content.Context
+import android.net.ConnectivityManager
+import android.util.Log
+import androidx.media3.common.AudioAttributes
+import androidx.media3.common.C
+import androidx.media3.common.PlaybackException
+import androidx.media3.common.Player
+import androidx.media3.common.util.UnstableApi
+import androidx.media3.exoplayer.ExoPlayer
+import androidx.media3.session.MediaController
+import androidx.media3.session.SessionToken
+import com.google.common.util.concurrent.ListenableFuture
+import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.Job
+import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.flow.update
+import kotlinx.coroutines.launch
+import se.cuplex.bowerbird.model.Video
+import se.cuplex.bowerbird.model.sourceOf
+import se.cuplex.bowerbird.source.OpenedVideo
+import se.cuplex.bowerbird.source.VideoSource
+
+data class NowPlaying(
+    val video: Video,
+    /** Null until the video has loaded. */
+    val opened: OpenedVideo? = null,
+    val error: String? = null,
+)
+
+/** Hears what is being watched, to keep the history. Called on the main thread. */
+interface WatchListener {
+    suspend fun resumePosition(video: Video): Long?
+    fun onOpened(opened: OpenedVideo)
+    fun onProgress(video: Video, watchedSeconds: Long, positionMs: Long, durationMs: Long?)
+}
+
+/** The app's single player. It lives as long as the process, so screens can come and go. */
+@UnstableApi
+class PlayerController(
+    private val context: Context,
+    private val sources: Map<String, VideoSource>,
+    private val listener: WatchListener,
+) {
+    private val scope = CoroutineScope(SupervisorJob() + Dispatchers.Main.immediate)
+    private val _state = MutableStateFlow<NowPlaying?>(null)
+    val state: StateFlow<NowPlaying?> = _state.asStateFlow()
+
+    private var controller: ListenableFuture<MediaController>? = null
+    private var loading: Job? = null
+    private var attempt = 0
+    private var watchedMsAtLoad = 0L
+    private var watchedMs = 0L
+
+    val player: ExoPlayer = ExoPlayer.Builder(context)
+        .setAudioAttributes(
+            AudioAttributes.Builder().setUsage(C.USAGE_MEDIA)
+                .setContentType(C.AUDIO_CONTENT_TYPE_MOVIE).build(),
+            true,
+        )
+        .setHandleAudioBecomingNoisy(true)
+        .setWakeMode(C.WAKE_MODE_NETWORK)
+        .setSeekBackIncrementMs(10_000)
+        .setSeekForwardIncrementMs(10_000)
+        .build()
+
+    init {
+        player.addListener(object : Player.Listener {
+            override fun onPlayerError(error: PlaybackException) = recover(error)
+
+            override fun onIsPlayingChanged(isPlaying: Boolean) = report()
+
+            override fun onPlaybackStateChanged(playbackState: Int) {
+                if (playbackState == Player.STATE_ENDED) report()
+            }
+        })
+        scope.launch {
+            var ticks = 0
+            while (true) {
+                delay(TICK_MS)
+                if (!player.isPlaying) continue
+                watchedMs += TICK_MS
+                if (++ticks % 10 == 0) report()
+            }
+        }
+    }
+
+    fun play(video: Video) {
+        val current = _state.value
+        if (current?.video?.id == video.id && current.error == null) {
+            player.play()
+            return
+        }
+        report()
+        watchedMs = 0
+        attempt = 0
+        load(video, startMs = null)
+    }
+
+    fun retry() {
+        val video = _state.value?.video ?: return
+        attempt = 0
+        load(video, player.currentPosition.takeIf { it > 0 })
+    }
+
+    /** Stops playback and closes the player. */
+    fun close() {
+        report()
+        loading?.cancel()
+        _state.value = null
+        player.stop()
+        player.clearMediaItems()
+        controller?.let(MediaController::releaseFuture)
+        controller = null
+    }
+
+    /** Off while nothing shows the picture, which saves data and battery. */
+    fun setVideoEnabled(enabled: Boolean) {
+        player.trackSelectionParameters = player.trackSelectionParameters.buildUpon()
+            .setTrackTypeDisabled(C.TRACK_TYPE_VIDEO, !enabled).build()
+    }
+
+    private fun load(video: Video, startMs: Long?) {
+        loading?.cancel()
+        player.stop()
+        player.clearMediaItems()
+        _state.value = NowPlaying(video)
+        watchedMsAtLoad = watchedMs
+        val source = sources.getValue(sourceOf(video.id))
+        val maxHeight = if (isOnMeteredNetwork()) METERED_HEIGHT else MAX_HEIGHT
+        // Live streams bring all sizes in one, so the limit has to be given to the player too.
+        player.trackSelectionParameters = player.trackSelectionParameters.buildUpon()
+            .setMaxVideoSize(Int.MAX_VALUE, maxHeight).build()
+        loading = scope.launch {
+            var failure: Exception? = null
+            while (true) {
+                val opened = try {
+                    source.open(video.id, attempt, maxHeight)
+                } catch (e: CancellationException) {
+                    throw e
+                } catch (e: Exception) {
+                    Log.w(TAG, "attempt $attempt failed for ${video.id}", e)
+                    failure = e
+                    attempt++
+                    continue
+                }
+                if (opened == null) {
+                    fail(failure)
+                    return@launch
+                }
+                val start = startMs ?: listener.resumePosition(video)
+                Log.i(TAG, "playing ${video.id} with ${opened.streamLabel} from ${start ?: 0} ms")
+                _state.value = NowPlaying(opened.video, opened)
+                if (startMs == null) listener.onOpened(opened)
+                if (opened.video.isLive || start == null) {
+                    player.setMediaSource(opened.media)
+                } else {
+                    player.setMediaSource(opened.media, start)
+                }
+                player.prepare()
+                player.play()
+                connectService()
+                return@launch
+            }
+        }
+    }
+
+    private fun isOnMeteredNetwork(): Boolean =
+        context.getSystemService(ConnectivityManager::class.java).isActiveNetworkMetered
+
+    /** Streams can expire or be refused halfway, so continue with the next playback method. */
+    private fun recover(error: PlaybackException) {
+        Log.w(TAG, "player error ${error.errorCodeName}", error)
+        val current = _state.value ?: return
+        if (error.errorCode == PlaybackException.ERROR_CODE_BEHIND_LIVE_WINDOW) {
+            player.seekToDefaultPosition()
+            player.prepare()
+        } else if (error.errorCode == PlaybackException.ERROR_CODE_IO_NETWORK_CONNECTION_FAILED) {
+            fail(error)
+        } else {
+            // A method that worked for a while is worth another try. One that failed at once isn't.
+            if (watchedMs - watchedMsAtLoad > WORKED_FOR_MS) attempt = 0 else attempt++
+            load(current.video, player.currentPosition)
+        }
+    }
+
+    private fun fail(cause: Exception?) {
+        val message = cause?.message?.takeIf(String::isNotBlank)
+            ?: "The video could not be played."
+        _state.update { it?.copy(error = message) }
+    }
+
+    private fun report() {
+        val video = _state.value?.takeIf { it.opened != null }?.video ?: return
+        if (watchedMs == 0L) return
+        val finished = player.playbackState == Player.STATE_ENDED
+        val duration = player.duration.takeIf { it != C.TIME_UNSET && !video.isLive }
+        listener.onProgress(
+            video, watchedMs / 1000,
+            if (finished && duration != null) duration else player.currentPosition, duration,
+        )
+    }
+
+    /** Connecting a controller starts the service, which shows the media notification. */
+    private fun connectService() {
+        if (controller != null) return
+        val token = SessionToken(context, ComponentName(context, PlaybackService::class.java))
+        controller = MediaController.Builder(context, token).buildAsync()
+    }
+
+    private companion object {
+        const val TAG = "BowerbirdPlayer"
+        const val TICK_MS = 1_000L
+        const val WORKED_FOR_MS = 30_000L
+        const val MAX_HEIGHT = 1080
+        const val METERED_HEIGHT = 720
+    }
+}

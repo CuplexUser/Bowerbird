@@ -1,53 +1,90 @@
 package se.cuplex.bowerbird
 
 import android.Manifest
+import android.app.PictureInPictureParams
 import android.content.Intent
+import android.content.pm.ActivityInfo
+import android.content.pm.PackageManager
 import android.os.Build
 import android.os.Bundle
+import android.util.Rational
+import android.view.OrientationEventListener
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.setContent
+import androidx.activity.enableEdgeToEdge
 import androidx.annotation.OptIn
-import androidx.compose.foundation.layout.Arrangement
-import androidx.compose.foundation.layout.Column
-import androidx.compose.foundation.layout.FlowRow
-import androidx.compose.foundation.layout.aspectRatio
-import androidx.compose.foundation.layout.fillMaxSize
-import androidx.compose.foundation.layout.fillMaxWidth
-import androidx.compose.foundation.layout.padding
-import androidx.compose.foundation.layout.safeDrawingPadding
-import androidx.compose.foundation.lazy.LazyColumn
-import androidx.compose.foundation.lazy.items
-import androidx.compose.material3.Button
-import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.OutlinedTextField
-import androidx.compose.material3.Surface
-import androidx.compose.material3.Text
-import androidx.compose.material3.darkColorScheme
-import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
-import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
-import androidx.compose.ui.Modifier
-import androidx.compose.ui.unit.dp
-import androidx.compose.ui.viewinterop.AndroidView
-import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import androidx.core.view.WindowCompat
+import androidx.core.view.WindowInsetsCompat
+import androidx.core.view.WindowInsetsControllerCompat
+import androidx.lifecycle.Lifecycle
+import androidx.media3.common.Player
 import androidx.media3.common.util.UnstableApi
-import androidx.media3.ui.PlayerView
-import se.cuplex.bowerbird.youtube.YouTubeClient
+import se.cuplex.bowerbird.model.Video
+import se.cuplex.bowerbird.ui.BowerbirdScreen
+import se.cuplex.bowerbird.ui.BowerbirdTheme
 
 @OptIn(UnstableApi::class)
 class MainActivity : ComponentActivity() {
-    private val playback get() = (application as BowerbirdApp).playback
+    private val app get() = application as BowerbirdApp
+    private val player get() = app.playerController
+    private var inPictureInPicture by mutableStateOf(false)
+    private var playerExpanded by mutableStateOf(false)
+    private var fullscreen by mutableStateOf(false)
+
+    /** Allows rotation again once the phone is upright, after fullscreen was closed. */
+    private val uprightListener by lazy {
+        object : OrientationEventListener(this) {
+            override fun onOrientationChanged(degrees: Int) {
+                if (degrees in 0..30 || degrees in 330..359) {
+                    disable()
+                    if (!fullscreen) {
+                        requestedOrientation = ActivityInfo.SCREEN_ORIENTATION_UNSPECIFIED
+                    }
+                }
+            }
+        }
+    }
+
+    private val playingListener = object : Player.Listener {
+        override fun onIsPlayingChanged(isPlaying: Boolean) = updatePictureInPicture()
+    }
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
-        if (Build.VERSION.SDK_INT >= 33) {
+        enableEdgeToEdge()
+        playerExpanded = savedInstanceState?.getBoolean(EXPANDED) ?: false
+        if (Build.VERSION.SDK_INT >= 33 && checkSelfPermission(
+                Manifest.permission.POST_NOTIFICATIONS,
+            ) != PackageManager.PERMISSION_GRANTED
+        ) {
             requestPermissions(arrayOf(Manifest.permission.POST_NOTIFICATIONS), 0)
         }
+        addOnPictureInPictureModeChangedListener {
+            inPictureInPicture = it.isInPictureInPictureMode
+            // Closing the small window, unlike expanding it, leaves the activity stopped.
+            if (!inPictureInPicture && lifecycle.currentState == Lifecycle.State.CREATED) {
+                player.player.pause()
+            }
+        }
+        player.player.addListener(playingListener)
         setContent {
-            MaterialTheme(colorScheme = darkColorScheme()) {
-                Surface(Modifier.fillMaxSize()) { SpikeScreen(playback) }
+            BowerbirdTheme {
+                BowerbirdScreen(
+                    app = app,
+                    playerExpanded = playerExpanded,
+                    onPlayerExpanded = {
+                        playerExpanded = it
+                        if (!it && fullscreen) changeFullscreen(false)
+                        updatePictureInPicture()
+                    },
+                    fullscreen = fullscreen,
+                    onFullscreen = ::changeFullscreen,
+                    onHideBars = ::hideBars,
+                    inPictureInPicture = inPictureInPicture,
+                )
             }
         }
         if (savedInstanceState == null) handle(intent)
@@ -58,62 +95,85 @@ class MainActivity : ComponentActivity() {
         handle(intent)
     }
 
+    override fun onSaveInstanceState(outState: Bundle) {
+        super.onSaveInstanceState(outState)
+        outState.putBoolean(EXPANDED, playerExpanded)
+    }
+
     override fun onStart() {
         super.onStart()
-        playback.setVideoEnabled(true)
+        player.setVideoEnabled(true)
     }
 
     override fun onStop() {
-        playback.setVideoEnabled(false)
+        player.setVideoEnabled(false)
         super.onStop()
     }
 
-    /** Lets adb drive the tests: `am start -n … --es url … --es client SABR`. */
-    private fun handle(intent: Intent) {
-        if (intent.hasExtra("client")) {
-            playback.player.volume = if (intent.getBooleanExtra("mute", false)) 0f else 1f
-        }
-        val url = intent.getStringExtra("url")
-        when (val client = intent.getStringExtra("client")) {
-            null -> Unit
-            "RUMBLE" -> playback.playRumble(url)
-            else -> playback.playYouTube(url ?: return, YouTubeClient.valueOf(client))
-        }
-        val seek = intent.getIntExtra("seek", -1)
-        if (seek >= 0) playback.player.seekTo(seek * 1000L)
+    override fun onDestroy() {
+        uprightListener.disable()
+        player.player.removeListener(playingListener)
+        super.onDestroy()
     }
-}
 
-@OptIn(UnstableApi::class)
-@Composable
-private fun SpikeScreen(playback: PlaybackController) {
-    val status by playback.status.collectAsStateWithLifecycle()
-    val chat by playback.chat.collectAsStateWithLifecycle()
-    var url by remember { mutableStateOf("https://www.youtube.com/watch?v=aqz-KE-bpKQ") }
-    var showRumble by remember { mutableStateOf(false) }
-
-    Column(Modifier.safeDrawingPadding(), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-        AndroidView(
-            factory = { PlayerView(it).apply { player = playback.player } },
-            modifier = Modifier.fillMaxWidth().aspectRatio(16f / 9f),
-        )
-        Column(Modifier.padding(horizontal = 12.dp)) {
-            Text(status, style = MaterialTheme.typography.bodySmall)
-            OutlinedTextField(url, { url = it }, Modifier.fillMaxWidth(), singleLine = true)
-            FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                YouTubeClient.entries.forEach { client ->
-                    Button({ playback.playYouTube(url, client) }) { Text(client.name) }
-                }
-                Button({ playback.playRumble(url.takeIf { "rumble" in it }) }) { Text("Rumble") }
-                Button({ showRumble = !showRumble }) { Text("Rumble page") }
-            }
+    override fun onUserLeaveHint() {
+        super.onUserLeaveHint()
+        // From Android 12 on, the system does this by itself.
+        if (Build.VERSION.SDK_INT < 31 && shouldUsePictureInPicture()) {
+            enterPictureInPictureMode(pictureInPictureParams().build())
         }
-        if (showRumble) {
-            AndroidView(factory = { playback.rumbleWeb.view }, modifier = Modifier.fillMaxSize())
+    }
+
+    /** Opens shared and tapped video links. */
+    private fun handle(intent: Intent) {
+        if (BuildConfig.DEBUG && intent.hasExtra("mute")) {
+            player.player.volume = if (intent.getBooleanExtra("mute", false)) 0f else 1f
+        }
+        val text = intent.dataString ?: intent.getStringExtra(Intent.EXTRA_TEXT) ?: return
+        val id = app.videoIdFrom(text) ?: return
+        player.play(Video(id, "", "", "", null))
+        playerExpanded = true
+        updatePictureInPicture()
+    }
+
+    private fun changeFullscreen(on: Boolean) {
+        fullscreen = on
+        if (resources.configuration.smallestScreenWidthDp >= 600) return // Tablets have room.
+        if (on) {
+            uprightListener.disable()
+            requestedOrientation = ActivityInfo.SCREEN_ORIENTATION_SENSOR_LANDSCAPE
         } else {
-            LazyColumn(Modifier.padding(horizontal = 12.dp), reverseLayout = false) {
-                items(chat.asReversed()) { Text(it, style = MaterialTheme.typography.bodySmall) }
-            }
+            // The phone is probably still held sideways, so insist on upright for now.
+            requestedOrientation = ActivityInfo.SCREEN_ORIENTATION_PORTRAIT
+            uprightListener.enable()
         }
+    }
+
+    private fun hideBars(hide: Boolean) {
+        val bars = WindowCompat.getInsetsController(window, window.decorView)
+        bars.systemBarsBehavior =
+            WindowInsetsControllerCompat.BEHAVIOR_SHOW_TRANSIENT_BARS_BY_SWIPE
+        if (hide) {
+            bars.hide(WindowInsetsCompat.Type.systemBars())
+        } else {
+            bars.show(WindowInsetsCompat.Type.systemBars())
+        }
+    }
+
+    private fun shouldUsePictureInPicture() = playerExpanded && player.player.isPlaying
+
+    private fun pictureInPictureParams() =
+        PictureInPictureParams.Builder().setAspectRatio(Rational(16, 9))
+
+    private fun updatePictureInPicture() {
+        if (Build.VERSION.SDK_INT >= 31) {
+            setPictureInPictureParams(
+                pictureInPictureParams().setAutoEnterEnabled(shouldUsePictureInPicture()).build(),
+            )
+        }
+    }
+
+    private companion object {
+        const val EXPANDED = "playerExpanded"
     }
 }

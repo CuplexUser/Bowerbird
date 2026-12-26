@@ -1,0 +1,394 @@
+package se.cuplex.bowerbird.ui
+
+import android.content.Intent
+import android.content.res.Configuration
+import androidx.activity.compose.BackHandler
+import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.animation.slideInVertically
+import androidx.compose.animation.slideOutVertically
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.BoxWithConstraints
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.PaddingValues
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.navigationBarsPadding
+import androidx.compose.material3.AlertDialog
+import androidx.compose.material3.ExperimentalMaterial3Api
+import androidx.compose.material3.Icon
+import androidx.compose.material3.IconButton
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.NavigationBar
+import androidx.compose.material3.NavigationBarItem
+import androidx.compose.material3.NavigationRail
+import androidx.compose.material3.NavigationRailItem
+import androidx.compose.material3.Scaffold
+import androidx.compose.material3.SnackbarHost
+import androidx.compose.material3.SnackbarHostState
+import androidx.compose.material3.SnackbarResult
+import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
+import androidx.compose.material3.TopAppBar
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.DisposableEffect
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.saveable.rememberSaveable
+import androidx.compose.runtime.saveable.rememberSaveableStateHolder
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.platform.LocalConfiguration
+import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.res.painterResource
+import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.dp
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import androidx.lifecycle.viewmodel.compose.viewModel
+import kotlinx.coroutines.flow.map
+import kotlinx.coroutines.launch
+import se.cuplex.bowerbird.BowerbirdApp
+import se.cuplex.bowerbird.R
+import se.cuplex.bowerbird.model.Channel
+import se.cuplex.bowerbird.model.Reaction
+import se.cuplex.bowerbird.model.Video
+import se.cuplex.bowerbird.model.sourceOf
+import java.time.Duration
+
+private enum class Tab(val title: String, val icon: Int) {
+    FOR_YOU("For you", R.drawable.ic_home),
+    NEW_TO_YOU("New to you", R.drawable.ic_explore),
+    SUBSCRIPTIONS("Subscriptions", R.drawable.ic_subscriptions),
+    SEARCH("Search", R.drawable.ic_search),
+}
+
+private const val HISTORY = "history"
+
+@OptIn(ExperimentalMaterial3Api::class)
+@Composable
+internal fun BowerbirdScreen(
+    app: BowerbirdApp,
+    playerExpanded: Boolean,
+    onPlayerExpanded: (Boolean) -> Unit,
+    fullscreen: Boolean,
+    onFullscreen: (Boolean) -> Unit,
+    onHideBars: (Boolean) -> Unit,
+    inPictureInPicture: Boolean,
+) {
+    val library = app.library
+    val controller = app.playerController
+    val context = LocalContext.current
+    val scope = rememberCoroutineScope()
+    val snackbar = remember { SnackbarHostState() }
+    val saved = rememberSaveableStateHolder()
+
+    var tab by rememberSaveable { mutableStateOf(Tab.FOR_YOU) }
+    // Pages opened on top of the tabs: "history", or a channel ID and name.
+    var pages by rememberSaveable { mutableStateOf(listOf<String>()) }
+    var menu by remember { mutableStateOf<MenuTarget?>(null) }
+    var refreshing by remember { mutableStateOf(false) }
+
+    val now by controller.state.collectAsStateWithLifecycle()
+    val subscriptions by library.subscriptions.collectAsStateWithLifecycle(null)
+    val positions by library.positions.collectAsStateWithLifecycle(emptyMap())
+    val likes by remember {
+        library.history.map { events ->
+            events.filter { it.reaction == Reaction.LIKED }.map { it.video.id }.toSet()
+        }
+    }.collectAsStateWithLifecycle(emptySet())
+    val subscribedIds = remember(subscriptions) {
+        subscriptions.orEmpty().map { it.id }.toSet()
+    }
+
+    val forYou = viewModel(key = "forYou") { FeedViewModel(library, FeedKind.FOR_YOU) }
+    val newToYou = viewModel(key = "newToYou") { FeedViewModel(library, FeedKind.NEW_TO_YOU) }
+    val search = viewModel { SearchViewModel(app.sources.values.first(), library) }
+    val history = viewModel { HistoryViewModel(library) }
+    LaunchedEffect(subscriptions?.size) {
+        subscriptions?.let {
+            forYou.subscriptionsChanged(it.size)
+            newToYou.subscriptionsChanged(it.size)
+        }
+    }
+
+    val setSubscribed = { channel: Channel, on: Boolean ->
+        app.scope.launch { library.setSubscribed(channel, on) }
+        Unit
+    }
+    val openChannel = { channel: Channel ->
+        pages = pages + "${channel.id}\n${channel.name}"
+        onPlayerExpanded(false)
+    }
+    val share = { video: Video ->
+        val url = app.sources.getValue(sourceOf(video.id)).webUrl(video.id)
+        context.startActivity(
+            Intent.createChooser(
+                Intent(Intent.ACTION_SEND).setType("text/plain")
+                    .putExtra(Intent.EXTRA_TEXT, url),
+                null,
+            ),
+        )
+    }
+    val actions = VideoActions(
+        play = {
+            controller.play(it)
+            onPlayerExpanded(true)
+        },
+        menu = { menu = it },
+        openChannel = openChannel,
+        progress = { video ->
+            val duration = video.durationSeconds
+            positions[video.id]?.let { if (duration == null) null else it / 1000f / duration }
+        },
+    )
+    val menuActions = MenuActions(
+        openChannel = { openChannel(Channel(it.channelId, it.channelName)) },
+        share = share,
+        react = { video, reaction ->
+            forYou.react(video, reaction)
+            newToYou.remove {
+                it.id == video.id ||
+                    reaction == Reaction.LESS_FROM_CHANNEL && it.channelId == video.channelId
+            }
+            scope.launch {
+                snackbar.showSnackbar(
+                    if (reaction == Reaction.NOT_INTERESTED) {
+                        "You'll see less like this"
+                    } else {
+                        "${video.channelName} is hidden for 30 days"
+                    },
+                )
+            }
+        },
+        block = { video ->
+            val channel = Channel(video.channelId, video.channelName)
+            val subscribed = video.channelId in subscribedIds
+            app.scope.launch { library.setBlocked(channel, true) }
+            listOf(forYou, newToYou).forEach { feed ->
+                feed.remove { it.channelId == video.channelId }
+            }
+            scope.launch {
+                val answer = snackbar.showSnackbar("${video.channelName} is blocked", "Undo")
+                if (answer == SnackbarResult.ActionPerformed) {
+                    library.setBlocked(channel, false)
+                    if (subscribed) library.setSubscribed(channel, true)
+                }
+            }
+        },
+    )
+
+    BackHandler(pages.isNotEmpty() || tab != Tab.FOR_YOU) {
+        if (pages.isNotEmpty()) pages = pages.dropLast(1) else tab = Tab.FOR_YOU
+    }
+
+    Box(Modifier.fillMaxSize()) {
+        BoxWithConstraints(Modifier.fillMaxSize()) {
+            val wide = maxWidth >= 600.dp
+            val select = { chosen: Tab ->
+                pages = emptyList()
+                tab = chosen
+            }
+            Row {
+                if (wide) {
+                    NavigationRail(containerColor = MaterialTheme.colorScheme.surfaceContainer) {
+                        Tab.entries.forEach {
+                            NavigationRailItem(
+                                it == tab, { select(it) },
+                                { Icon(painterResource(it.icon), null) },
+                                label = { Text(it.title) },
+                            )
+                        }
+                    }
+                }
+                Scaffold(
+                    topBar = {
+                        val page = pages.lastOrNull()
+                        if (page != null || tab != Tab.SEARCH) {
+                            PageBar(
+                                title = when (page) {
+                                    null -> tab.title
+                                    HISTORY -> "History"
+                                    else -> page.substringAfter('\n')
+                                },
+                                onBack = if (page != null) ({ pages = pages.dropLast(1) }) else null,
+                                onHistory = { pages = pages + HISTORY }.takeIf { page == null },
+                                onClearHistory = history::clear.takeIf { page == HISTORY },
+                            )
+                        }
+                    },
+                    bottomBar = {
+                        Column {
+                            now?.takeIf { !playerExpanded }?.let {
+                                MiniPlayer(
+                                    controller, it, { onPlayerExpanded(true) },
+                                    if (wide) Modifier.navigationBarsPadding() else Modifier,
+                                )
+                            }
+                            if (!wide) {
+                                NavigationBar {
+                                    Tab.entries.forEach {
+                                        NavigationBarItem(
+                                            it == tab, { select(it) },
+                                            { Icon(painterResource(it.icon), null) },
+                                            label = { Text(it.title, maxLines = 1) },
+                                        )
+                                    }
+                                }
+                            }
+                        }
+                    },
+                    snackbarHost = { SnackbarHost(snackbar) },
+                ) { padding ->
+                    val page = pages.lastOrNull()
+                    saved.SaveableStateProvider(page ?: tab.name) {
+                        when {
+                            page == HISTORY -> HistoryScreen(history, actions, padding)
+                            page != null -> {
+                                val id = page.substringBefore('\n')
+                                ChannelScreen(
+                                    viewModel(key = id) {
+                                        ChannelViewModel(
+                                            id, app.sources.getValue(sourceOf(id)), library,
+                                        )
+                                    },
+                                    id in subscribedIds, setSubscribed, actions, padding,
+                                )
+                            }
+                            else -> TabContent(
+                                tab, forYou, newToYou, search, subscriptions, library,
+                                subscribedIds, setSubscribed, actions, padding, refreshing,
+                                onRefresh = {
+                                    scope.launch {
+                                        refreshing = true
+                                        library.refreshSubscriptions(Duration.ofMinutes(1))
+                                        refreshing = false
+                                    }
+                                },
+                                onFindChannels = { tab = Tab.SEARCH },
+                            )
+                        }
+                    }
+                }
+            }
+        }
+
+        AnimatedVisibility(
+            playerExpanded && now != null,
+            enter = slideInVertically { it }, exit = slideOutVertically { it },
+        ) {
+            val current = now ?: return@AnimatedVisibility
+            val configuration = LocalConfiguration.current
+            // A phone on its side has no room for anything but the video.
+            val sideways = configuration.orientation == Configuration.ORIENTATION_LANDSCAPE &&
+                configuration.smallestScreenWidthDp < 600
+            val playing by rememberIsPlaying(controller)
+            KeepScreenOn(playing)
+            val videoOnly = fullscreen || sideways || inPictureInPicture
+            BackHandler { if (videoOnly) onFullscreen(false) else onPlayerExpanded(false) }
+            DisposableEffect(videoOnly) {
+                onHideBars(videoOnly)
+                onDispose { onHideBars(false) }
+            }
+            PlayerScreen(
+                controller, current, app.sources.getValue(sourceOf(current.video.id)),
+                subscribed = current.video.channelId in subscribedIds,
+                liked = current.video.id in likes,
+                videoOnly = videoOnly,
+                showControls = !inPictureInPicture,
+                player = PlayerActions(
+                    collapse = { onPlayerExpanded(false) },
+                    setFullscreen = onFullscreen,
+                    setSubscribed = setSubscribed,
+                    setLiked = { video, on ->
+                        app.scope.launch { library.setLiked(video, on) }
+                    },
+                    share = share,
+                ),
+                videos = actions,
+            )
+        }
+    }
+    menu?.let { VideoMenu(it, menuActions) { menu = null } }
+}
+
+@Composable
+private fun TabContent(
+    tab: Tab,
+    forYou: FeedViewModel,
+    newToYou: FeedViewModel,
+    search: SearchViewModel,
+    subscriptions: List<Channel>?,
+    library: se.cuplex.bowerbird.data.Library,
+    subscribedIds: Set<String>,
+    setSubscribed: (Channel, Boolean) -> Unit,
+    actions: VideoActions,
+    padding: PaddingValues,
+    refreshing: Boolean,
+    onRefresh: () -> Unit,
+    onFindChannels: () -> Unit,
+) = when (tab) {
+    Tab.FOR_YOU -> FeedScreen(forYou, FeedKind.FOR_YOU, actions, padding, onFindChannels)
+    Tab.NEW_TO_YOU -> FeedScreen(newToYou, FeedKind.NEW_TO_YOU, actions, padding, onFindChannels)
+    Tab.SUBSCRIPTIONS -> {
+        val videos by remember { library.subscriptionVideos() }.collectAsStateWithLifecycle(null)
+        SubscriptionsScreen(
+            subscriptions, videos, refreshing, onRefresh, actions, padding, onFindChannels,
+        )
+    }
+    Tab.SEARCH -> SearchScreen(search, subscribedIds, setSubscribed, actions, padding)
+}
+
+@OptIn(ExperimentalMaterial3Api::class)
+@Composable
+private fun PageBar(
+    title: String,
+    onBack: (() -> Unit)?,
+    onHistory: (() -> Unit)?,
+    onClearHistory: (() -> Unit)?,
+) {
+    var confirming by remember { mutableStateOf(false) }
+    TopAppBar(
+        title = {
+            Text(
+                title, style = MaterialTheme.typography.headlineMedium,
+                maxLines = 1, overflow = TextOverflow.Ellipsis,
+            )
+        },
+        navigationIcon = {
+            if (onBack != null) {
+                IconButton(onBack) { Icon(painterResource(R.drawable.ic_back), "Back") }
+            }
+        },
+        actions = {
+            if (onHistory != null) {
+                IconButton(onHistory) { Icon(painterResource(R.drawable.ic_history), "History") }
+            }
+            if (onClearHistory != null) {
+                IconButton({ confirming = true }) {
+                    Icon(painterResource(R.drawable.ic_delete), "Clear history")
+                }
+            }
+        },
+    )
+    if (confirming && onClearHistory != null) {
+        AlertDialog(
+            { confirming = false },
+            confirmButton = {
+                TextButton({
+                    confirming = false
+                    onClearHistory()
+                }) { Text("Clear history") }
+            },
+            dismissButton = { TextButton({ confirming = false }) { Text("Cancel") } },
+            title = { Text("Clear history?") },
+            text = {
+                Text(
+                    "Your watched videos, likes and hidden topics are deleted, and the " +
+                        "feeds start learning from scratch. Subscriptions stay.",
+                )
+            },
+        )
+    }
+}

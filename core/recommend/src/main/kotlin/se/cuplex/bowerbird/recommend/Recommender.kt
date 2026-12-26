@@ -106,7 +106,8 @@ class Recommender(
             .mapTo(HashSet()) { it.video.channelId }
         val usable = candidates.distinctBy { it.id }.filter {
             it.id !in seen && it.channelId !in user.blockedChannels && it.channelId !in muted &&
-                !(settings.hideShorts && it.isShort) && it.publishedAt <= now
+                !(settings.hideShorts && it.isShort) &&
+                (it.publishedAt?.let { published -> published <= now } ?: true)
         }
         val topics = TopicModel((candidates + user.history.map { it.video }).distinctBy { it.id })
         val profile = TasteProfile(user.history, topics, now, zone)
@@ -146,7 +147,6 @@ class Recommender(
         typicalViews: Long?,
     ): Features {
         val vector = topics.vector(video)
-        val age = Duration.between(video.publishedAt, now)
         val views = video.viewCount
         return EnumMap<Feature, Double>(Feature::class.java).apply {
             put(Feature.CHANNEL_AFFINITY, profile.affinity(video.channelId))
@@ -156,7 +156,13 @@ class Recommender(
             put(Feature.DISLIKED_TOPIC, spread(vector similarity profile.disliked))
             put(
                 Feature.FRESHNESS,
-                if (video.isLive) 1.0 else 0.5.pow(age.seconds.toDouble() / halfLife.seconds),
+                when (val published = video.publishedAt) {
+                    // A source that doesn't tell the date gets no credit for being recent.
+                    null -> if (video.isLive) 1.0 else UNKNOWN_FRESHNESS
+                    else -> if (video.isLive) 1.0 else 0.5.pow(
+                        Duration.between(published, now).seconds.toDouble() / halfLife.seconds,
+                    )
+                },
             )
             put(Feature.LENGTH_FIT, profile.lengthFit(video.durationSeconds))
             put(
@@ -184,8 +190,13 @@ class Recommender(
     ): List<Recommendation> {
         val topics = TopicModel(scored.map { it.video })
         val today = now.atZone(zone).toLocalDate()
-        val shownToday = user.impressions.filter { it.at.atZone(zone).toLocalDate() == today }
-            .distinctBy { it.videoId }.groupingBy { it.channelId }.eachCount()
+        // Every video shown or picked today counts once against its channel's budget.
+        val spent = HashMap<String, MutableSet<String>>()
+        val shownToday = HashSet<String>()
+        user.impressions.filter { it.at.atZone(zone).toLocalDate() == today }.forEach {
+            shownToday += it.videoId
+            spent.getOrPut(it.channelId, ::HashSet) += it.videoId
+        }
         val daysIgnored = user.impressions.groupBy { it.videoId }.mapValues { (_, shown) ->
             shown.map { it.at.atZone(zone).toLocalDate() }.filter { it != today }.distinct().size
         }
@@ -201,7 +212,7 @@ class Recommender(
                 picked.lastOrNull()?.video?.channelId != channel &&
                 picked.takeLast(WINDOW - 1).count { it.video.channelId == channel } <
                 MAX_IN_WINDOW &&
-                (shownToday[channel] ?: 0) + (perChannel[channel] ?: 0) < budget
+                (item.video.id in shownToday || (spent[channel]?.size ?: 0) < budget)
         }
 
         fun adjusted(item: Recommendation): Double {
@@ -210,7 +221,9 @@ class Recommender(
             val crowding = picked.takeLast(TOPIC_WINDOW)
                 .sumOf { topics.vector(it.video) similarity vector } / TOPIC_WINDOW
             return item.score * REPEAT_FACTOR.pow(repeats) * (1 - TOPIC_PENALTY * crowding) *
-                IGNORED_FACTOR.pow(daysIgnored[item.video.id] ?: 0)
+                IGNORED_FACTOR.pow(daysIgnored[item.video.id] ?: 0) *
+                // Refreshing should bring something else first, without hiding what was there.
+                (if (item.video.id in shownToday) SHOWN_TODAY_FACTOR else 1.0)
         }
 
         while (picked.size < limit) {
@@ -226,6 +239,7 @@ class Recommender(
             picked += next
             pickedIds += next.video.id
             perChannel.merge(next.video.channelId, 1, Int::plus)
+            spent.getOrPut(next.video.channelId, ::HashSet) += next.video.id
         }
         return picked
     }
@@ -235,7 +249,7 @@ class Recommender(
      * weeks. The half-life follows how often the channel posts.
      */
     private fun freshnessHalfLife(uploads: List<Video>): Duration {
-        val times = uploads.map { it.publishedAt }.sorted()
+        val times = uploads.mapNotNull { it.publishedAt }.sorted()
         if (times.size < 2) return Duration.ofDays(5)
         val interval = Duration.between(times.first(), times.last()).dividedBy(times.size - 1L)
         return interval.multipliedBy(2).coerceIn(Duration.ofHours(12), Duration.ofDays(14))
@@ -254,7 +268,9 @@ class Recommender(
         private const val TOPIC_WINDOW = 8
         private const val TOPIC_PENALTY = 0.3
         private const val IGNORED_FACTOR = 0.7
+        private const val SHOWN_TODAY_FACTOR = 0.5
         private const val BARELY_WATCHED = 1
+        private const val UNKNOWN_FRESHNESS = 0.1
         private val MUTE_TIME: Duration = Duration.ofDays(30)
 
         /** The part of an imported history used to start the profile. */

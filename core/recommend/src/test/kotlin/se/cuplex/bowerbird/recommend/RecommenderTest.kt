@@ -103,6 +103,26 @@ class RecommenderTest {
     }
 
     @Test
+    fun `refreshing shows new videos first but never empties a small feed`() {
+        val few = (1..4).flatMap { c -> (1..5).map { video("v-$c-$it", "c-$c", hours = it) } }
+        var user = UserState((1..4).map { "c-$it" }.toSet())
+        val first = recommender.forYou(few, user, now, 4)
+        user = user.copy(
+            impressions = first.map { Impression(it.video.id, it.video.channelId, now) },
+        )
+        val second = recommender.forYou(few, user, now, 4)
+        assertTrue(second.none { new -> first.any { it.video.id == new.video.id } })
+        repeat(6) {
+            val feed = recommender.forYou(few, user, now, 4)
+            assertEquals(4, feed.size)
+            user = user.copy(
+                impressions = user.impressions +
+                    feed.map { Impression(it.video.id, it.video.channelId, now) },
+            )
+        }
+    }
+
+    @Test
     fun `the feed gets shorter rather than breaking the channel rules`() {
         val feed = recommender.forYou(
             flood + video("other", "other"), UserState(setOf("flood", "other")), now,

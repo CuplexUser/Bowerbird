@@ -8,13 +8,31 @@ data class Video(
     val channelId: String,
     val channelName: String,
     val title: String,
-    val publishedAt: Instant,
+    /** Null when the source doesn't tell. */
+    val publishedAt: Instant?,
     val durationSeconds: Long? = null,
     val tags: List<String> = emptyList(),
     val category: String? = null,
     val viewCount: Long? = null,
     val isLive: Boolean = false,
     val isShort: Boolean = false,
+    val thumbnailUrl: String? = null,
+)
+
+data class Channel(
+    val id: String,
+    val name: String,
+    val avatarUrl: String? = null,
+    val subscriberCount: Long? = null,
+    val description: String? = null,
+)
+
+data class ChatMessage(
+    val id: String,
+    val author: String,
+    val text: String,
+    /** Formatted amount, such as "$5.00", for paid messages. */
+    val paidAmount: String? = null,
 )
 
 /** One time the user watched, or explicitly reacted to, a video. */
@@ -30,3 +48,9 @@ enum class Reaction { NONE, LIKED, NOT_INTERESTED, LESS_FROM_CHANNEL }
 
 /** A video that was visible in a feed. */
 data class Impression(val videoId: String, val channelId: String, val at: Instant)
+
+/** The source prefix of a video or channel ID, such as `yt`. */
+fun sourceOf(id: String): String = id.substringBefore(':')
+
+/** The ID as the source itself knows it. */
+fun rawId(id: String): String = id.substringAfter(':')
