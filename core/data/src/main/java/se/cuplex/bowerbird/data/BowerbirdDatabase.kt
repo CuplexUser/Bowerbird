@@ -4,6 +4,7 @@ import android.content.Context
 import androidx.room.Dao
 import androidx.room.Database
 import androidx.room.Insert
+import androidx.room.OnConflictStrategy
 import androidx.room.Query
 import androidx.room.Room
 import androidx.room.RoomDatabase
@@ -66,7 +67,50 @@ internal abstract class LibraryDao {
     )
     abstract suspend fun candidates(published: Instant, discovered: Instant): List<VideoRow>
 
+    @Insert(onConflict = OnConflictStrategy.IGNORE)
+    protected abstract suspend fun addUnknownVideos(videos: List<VideoRow>)
+
+    @Query(
+        """SELECT id FROM videos WHERE durationSeconds IS NULL AND tags = ''
+        AND id IN (SELECT videoId FROM events) AND id LIKE :prefix || '%'
+        ORDER BY updatedAt DESC LIMIT :limit""",
+    )
+    abstract suspend fun watchedWithoutDetails(prefix: String, limit: Int): List<String>
+
     // Channels
+
+    /**
+     * Subscribes to [channels] and drops [gone] ones. A channel that is known here but not
+     * subscribed to was left or blocked by the user on purpose, so it stays that way.
+     */
+    @Transaction
+    open suspend fun syncChannels(channels: List<ChannelRow>, gone: Set<String>) {
+        val known = allChannels().associateBy { it.id }
+        saveChannels(
+            channels.mapNotNull { new ->
+                val old = known[new.id] ?: return@mapNotNull new
+                old.copy(name = new.name, avatarUrl = new.avatarUrl ?: old.avatarUrl)
+                    .takeIf { old.subscribedAt != null && it != old }
+            },
+        )
+        gone.chunked(500).forEach { deleteChannels(it) }
+    }
+
+    @Query("SELECT * FROM channels")
+    protected abstract suspend fun allChannels(): List<ChannelRow>
+
+    @Upsert
+    protected abstract suspend fun saveChannels(channels: List<ChannelRow>)
+
+    @Query("DELETE FROM channels WHERE id IN (:ids) AND NOT isBlocked")
+    protected abstract suspend fun deleteChannels(ids: List<String>)
+
+    @Query("SELECT COUNT(*) FROM channels WHERE subscribedAt IS NOT NULL")
+    abstract suspend fun subscriptionCount(): Int
+
+    /** Channels with a video published after [since]. */
+    @Query("SELECT DISTINCT channelId FROM videos WHERE publishedAt > :since")
+    abstract suspend fun activeChannels(since: Instant): List<String>
 
     @Upsert
     abstract suspend fun saveChannel(channel: ChannelRow)
@@ -87,6 +131,24 @@ internal abstract class LibraryDao {
 
     @Insert
     abstract suspend fun addEvent(event: EventRow): Long
+
+    /** Adds what is not there yet, so importing the same thing twice changes nothing. */
+    @Transaction
+    open suspend fun importEvents(videos: List<VideoRow>, events: List<EventRow>) {
+        videos.chunked(500).forEach { addUnknownVideos(it) }
+        val known = allEvents().map { it.key() }.toHashSet()
+        addEvents(events.filter { it.key() !in known })
+    }
+
+    private fun EventRow.key() =
+        // A video can be watched often, but it is either liked or not.
+        Triple(videoId, reaction, at.takeIf { reaction == Reaction.NONE })
+
+    @Query("SELECT * FROM events")
+    protected abstract suspend fun allEvents(): List<EventRow>
+
+    @Insert
+    protected abstract suspend fun addEvents(events: List<EventRow>)
 
     @Query("UPDATE events SET watchedSeconds = :seconds WHERE id = :id")
     abstract suspend fun setWatched(id: Long, seconds: Long)

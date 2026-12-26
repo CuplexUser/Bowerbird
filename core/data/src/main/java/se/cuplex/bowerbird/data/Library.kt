@@ -64,6 +64,39 @@ class Library(context: Context, private val sources: Map<String, VideoSource>) {
         )
     }
 
+    /**
+     * Makes the subscriptions follow another account. [previous] are the channels of the last
+     * sync, to recognize the ones the user has left there since.
+     */
+    suspend fun syncSubscriptions(channels: List<Channel>, previous: Set<String>) {
+        val now = Instant.now()
+        val rows = channels.map { ChannelRow(it.id, it.name, it.avatarUrl, it.subscriberCount, now) }
+        // An empty answer is more likely a hiccup than someone leaving every channel.
+        val gone = if (rows.isEmpty()) emptySet() else previous - rows.map { it.id }.toSet()
+        dao.syncChannels(rows, gone)
+    }
+
+    suspend fun subscriptionCount(): Int = dao.subscriptionCount()
+
+    /** Adds videos watched elsewhere. How long they were watched is not known. */
+    suspend fun importWatched(watched: List<Pair<Video, Instant>>) = dao.importEvents(
+        watched.map { (video) -> video.toRow() }.distinctBy { it.id },
+        watched.map { (video, at) -> EventRow(0, video.id, at, null, Reaction.NONE) },
+    )
+
+    suspend fun importLikes(likes: List<Pair<Video, Instant>>) {
+        saveDetails(likes.map { it.first })
+        dao.importEvents(
+            emptyList(), likes.map { (video, at) -> EventRow(0, video.id, at, null, Reaction.LIKED) },
+        )
+    }
+
+    /** IDs of watched YouTube videos with an unknown length and no tags, most recent first. */
+    suspend fun watchedWithoutDetails(): List<String> = dao.watchedWithoutDetails("yt:", 1_000)
+
+    suspend fun saveDetails(videos: List<Video>) =
+        dao.saveVideos(videos.map { it.toRow() }, datesAreExact = true)
+
     suspend fun saveVideos(videos: List<Video>) =
         dao.saveVideos(videos.map { it.toRow() }, datesAreExact = false)
 
@@ -76,8 +109,13 @@ class Library(context: Context, private val sources: Map<String, VideoSource>) {
     suspend fun refreshSubscriptions(maxAge: Duration): List<Channel> = coroutineScope {
         val now = Instant.now()
         val limit = Semaphore(PARALLEL_REQUESTS)
+        val active = dao.activeChannels(now.minus(Duration.ofDays(21))).toSet()
         dao.subscriptions().first()
-            .filter { row -> row.checkedAt?.let { it < now.minus(maxAge) } ?: true }
+            .filter { row ->
+                // Many subscriptions are to channels that rarely post, so those can wait.
+                val age = if (row.id in active) maxAge else maxOf(maxAge, QUIET_CHANNEL_AGE)
+                row.checkedAt?.let { it < now.minus(age) } ?: true
+            }
             .map { row ->
                 async {
                     limit.withPermit {
@@ -168,7 +206,8 @@ class Library(context: Context, private val sources: Map<String, VideoSource>) {
 
     private companion object {
         const val HISTORY_LIMIT = 3_000
-        const val PARALLEL_REQUESTS = 4
+        const val PARALLEL_REQUESTS = 8
+        val QUIET_CHANNEL_AGE: Duration = Duration.ofHours(3)
         val IMPRESSION_MEMORY: Duration = Duration.ofDays(30)
     }
 }

@@ -24,6 +24,7 @@ import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -196,6 +197,8 @@ internal fun Message(
     modifier: Modifier = Modifier,
     action: String? = null,
     onAction: () -> Unit = {},
+    otherAction: String? = null,
+    onOtherAction: () -> Unit = {},
 ) {
     Column(
         modifier.fillMaxSize().padding(32.dp),
@@ -221,5 +224,6 @@ internal fun Message(
             Spacer(Modifier.height(24.dp))
             Button(onAction) { Text(action) }
         }
+        if (otherAction != null) TextButton(onOtherAction) { Text(otherAction) }
     }
 }

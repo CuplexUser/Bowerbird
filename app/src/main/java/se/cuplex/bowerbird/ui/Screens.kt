@@ -58,6 +58,7 @@ internal fun FeedScreen(
     actions: VideoActions,
     padding: PaddingValues,
     onFindChannels: () -> Unit,
+    onConnect: () -> Unit,
 ) {
     val state by model.state.collectAsStateWithLifecycle()
     val grid = rememberLazyGridState()
@@ -77,8 +78,10 @@ internal fun FeedScreen(
             items == null -> Unit
             items.isEmpty() && kind == FeedKind.FOR_YOU && !state.hasSubscriptions -> Message(
                 "Collect some channels",
-                "Subscribe to a few channels you like, and this feed learns what you enjoy.",
-                action = "Find channels", onAction = onFindChannels,
+                "Bring in your YouTube subscriptions, or find a few channels you like. This feed " +
+                    "then learns what you enjoy.",
+                action = "Connect YouTube", onAction = onConnect,
+                otherAction = "Find channels", onOtherAction = onFindChannels,
             )
             items.isEmpty() && state.refreshing -> Unit
             items.isEmpty() && kind == FeedKind.NEW_TO_YOU -> Message(
@@ -146,13 +149,15 @@ internal fun SubscriptionsScreen(
     actions: VideoActions,
     padding: PaddingValues,
     onFindChannels: () -> Unit,
+    onConnect: () -> Unit,
 ) = PullToRefreshBox(refreshing, onRefresh, Modifier.fillMaxSize().padding(padding)) {
     if (channels == null || videos == null) return@PullToRefreshBox
     if (channels.isEmpty()) {
         Message(
             "No subscriptions yet",
             "Every new video from your channels appears here, newest first.",
-            action = "Find channels", onAction = onFindChannels,
+            action = "Connect YouTube", onAction = onConnect,
+                otherAction = "Find channels", onOtherAction = onFindChannels,
         )
         return@PullToRefreshBox
     }

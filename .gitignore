@@ -22,3 +22,6 @@ keystore.properties
 *.keystore
 
 *.log
+
+# The Google sign-in client. It ends up in the app, but stays out of the public source.
+/google-client.properties

@@ -36,11 +36,10 @@ dependencies {
     testImplementation(libs.json)
 }
 
-// These tests talk to the real YouTube, so they only run when asked for:
+// Tests named "Live" talk to the real YouTube, so they only run when asked for:
 // ./gradlew :source:youtube:testDebugUnitTest -Plive
 tasks.withType<Test>().configureEach {
-    val live = providers.gradleProperty("live").isPresent
-    onlyIf("needs -Plive") { live }
+    if (!providers.gradleProperty("live").isPresent) exclude("**/*LiveTest*")
     outputs.upToDateWhen { false }
     testLogging.showStandardStreams = true
 }

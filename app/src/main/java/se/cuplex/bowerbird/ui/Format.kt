@@ -43,7 +43,7 @@ internal fun Recommendation.reason(): String? {
     fun value(feature: Feature) = features[feature] ?: 0.0
     return when {
         value(Feature.LIVE) == 1.0 -> "Live now"
-        value(Feature.CHANNEL_AFFINITY) > 0.55 -> "You usually finish their videos"
+        value(Feature.CHANNEL_AFFINITY) > 0.55 -> "From a channel you enjoy"
         value(Feature.RECENT_TOPIC) > 0.45 -> "Like what you watched this week"
         value(Feature.LONG_TERM_TOPIC) > 0.4 -> "Matches your interests"
         value(Feature.POPULARITY) > 0.7 -> "More popular than usual for this channel"
@@ -53,7 +53,7 @@ internal fun Recommendation.reason(): String? {
 
 internal val Feature.label: String
     get() = when (this) {
-        Feature.CHANNEL_AFFINITY -> "How much you watch this channel"
+        Feature.CHANNEL_AFFINITY -> "How much you enjoy this channel"
         Feature.SUBSCRIBED -> "You subscribe to it"
         Feature.LONG_TERM_TOPIC -> "Your long-term interests"
         Feature.RECENT_TOPIC -> "What you watched lately"

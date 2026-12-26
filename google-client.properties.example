@@ -1,0 +1,5 @@
+# Lets people choose which of their YouTube channels to connect.
+# Copy this file to google-client.properties and fill in the "Desktop app" client from
+# https://console.cloud.google.com/auth/clients. Git ignores the copy.
+clientId=
+clientSecret=

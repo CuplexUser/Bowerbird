@@ -8,8 +8,7 @@ you actually watch and is never flooded by a single channel.
 Bowerbird is for sideloading. It is not on any app store, has no server, and keeps your
 history on your phone. It is named after the bird that collects things it likes.
 
-> **Status: early development.** The YouTube part is usable. Sign-in, importing and Rumble are
-> still to come. See [Status](#status).
+> **Status: early development.** The YouTube part is usable. Rumble is still to come. See [Status](#status).
 
 ## Features
 
@@ -21,22 +20,25 @@ history on your phone. It is named after the bird that collects things it likes.
 - **Live streams** with live chat.
 - **Background playback** with the screen off, picture-in-picture, and a mini-player.
 - **Why am I seeing this?** shows the real numbers behind every recommendation.
-- Up to 1080p on Wi-Fi, and up to 720p on mobile data.
+- Up to 1080p, with separate limits for Wi-Fi and mobile data in the settings.
 - Opens YouTube links that you tap or share.
+- **Connect YouTube** to copy your subscriptions and likes once a day, from the channel you
+  choose. Or import subscriptions from Google Takeout, NewPipe or PipePipe.
 
-Subscriptions are kept in the app for now, not in your YouTube account.
+Bowerbird only reads from your YouTube account. Subscribing in the app doesn't change it, and
+videos are played without it.
 
 ## Status
 
 Tested on a Galaxy S22+ with Android 16 on December 26, 2026. Everything under
-[Features](#features) works there, but it has not had long-term use yet.
+[Features](#features) works there, except that importing from a file
+has only been tested on a computer. It has not had long-term use yet.
 
 Still to come:
 
-- Signing in, and importing subscriptions, likes and the last 30 days of watch history
 - Sending chat messages, and a list of live streams
 - Rumble in the app. Playing its live streams and reading its chat already worked in a test
-- Settings, backup, signed releases and an update check
+- More settings, backup and an update check
 - Letting the ranking weights adjust to you. For now only your tastes are learned
 
 ## How it works
@@ -97,9 +99,32 @@ Then build, and install on a connected phone (Android 8.0 or later):
 adb install -r app/build/outputs/apk/debug/app-debug.apk
 ```
 
-Release builds are signed when `keystore.properties` exists in the project root with
-`storeFile`, `storePassword`, `keyAlias` and `keyPassword`. Neither that file nor the keystore
-belongs in git.
+### Connecting YouTube
+
+This needs a project of your own in the [Google Cloud console](https://console.cloud.google.com/),
+with the YouTube Data API turned on. Create a client of the type "Desktop app", copy
+`google-client.properties.example` to `google-client.properties`, and enter the client's ID and
+secret. Git ignores that file. Everything else works without it.
+
+### Releases
+
+1. Once, copy `keystore.properties.example` to `keystore.properties` and enter the path and
+   passwords of your signing key. Git ignores that file. If you don't have a key yet, this
+   creates one and asks for a password:
+
+   ```powershell
+   & "C:\Program Files\Android\Android Studio\jbr\bin\keytool.exe" -genkeypair -keystore "$HOME\.android\bowerbird-release.jks" -alias bowerbird -keyalg RSA -keysize 4096 -validity 36500 -dname "CN=Bowerbird"
+   ```
+
+2. Set the version in [version.properties](version.properties). `versionCode` must go up every
+   time.
+3. Build the APK, which ends up in `app/build/outputs/apk/release/app-release.apk`:
+
+   ```sh
+   ./gradlew :app:assembleRelease
+   ```
+
+Keep a backup of the key and its password. Without them you can't update an installed app.
 
 ### Tests
 

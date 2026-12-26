@@ -9,6 +9,8 @@ import kotlinx.coroutines.Job
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.launch
+import se.cuplex.bowerbird.account.AccountSync
+import se.cuplex.bowerbird.account.SyncWorker
 import se.cuplex.bowerbird.data.Library
 import se.cuplex.bowerbird.model.Video
 import se.cuplex.bowerbird.player.PlayerController
@@ -27,12 +29,19 @@ class BowerbirdApp : Application(), PlayerOwner {
     val sources: Map<String, VideoSource> by lazy {
         listOf(YouTubeSource(this)).associateBy { it.id }
     }
+    val settings by lazy { Settings(this) }
     val library by lazy { Library(this, sources) }
-    override val playerController by lazy { PlayerController(this, sources, WatchRecorder()) }
+    val account by lazy { AccountSync(this, library) }
+    override val playerController by lazy {
+        PlayerController(this, sources, WatchRecorder()) { onMobileData ->
+            if (onMobileData) settings.mobileHeight.value else settings.wifiHeight.value
+        }
+    }
 
     override fun onCreate() {
         super.onCreate()
         scope.launch { library.prune() }
+        SyncWorker.schedule(this)
     }
 
     fun videoIdFrom(text: String): String? = sources.values.firstNotNullOfOrNull { source ->

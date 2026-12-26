@@ -65,6 +65,7 @@ private enum class Tab(val title: String, val icon: Int) {
 }
 
 private const val HISTORY = "history"
+private const val SETTINGS = "settings"
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
@@ -85,7 +86,7 @@ internal fun BowerbirdScreen(
     val saved = rememberSaveableStateHolder()
 
     var tab by rememberSaveable { mutableStateOf(Tab.FOR_YOU) }
-    // Pages opened on top of the tabs: "history", or a channel ID and name.
+    // Pages opened on top of the tabs: "history", "settings", or a channel ID and name.
     var pages by rememberSaveable { mutableStateOf(listOf<String>()) }
     var menu by remember { mutableStateOf<MenuTarget?>(null) }
     var refreshing by remember { mutableStateOf(false) }
@@ -210,10 +211,12 @@ internal fun BowerbirdScreen(
                                 title = when (page) {
                                     null -> tab.title
                                     HISTORY -> "History"
+                                    SETTINGS -> "Settings"
                                     else -> page.substringAfter('\n')
                                 },
                                 onBack = if (page != null) ({ pages = pages.dropLast(1) }) else null,
                                 onHistory = { pages = pages + HISTORY }.takeIf { page == null },
+                                onSettings = { pages = pages + SETTINGS }.takeIf { page == null },
                                 onClearHistory = history::clear.takeIf { page == HISTORY },
                             )
                         }
@@ -245,6 +248,7 @@ internal fun BowerbirdScreen(
                     saved.SaveableStateProvider(page ?: tab.name) {
                         when {
                             page == HISTORY -> HistoryScreen(history, actions, padding)
+                            page == SETTINGS -> SettingsScreen(app, padding)
                             page != null -> {
                                 val id = page.substringBefore('\n')
                                 ChannelScreen(
@@ -267,6 +271,7 @@ internal fun BowerbirdScreen(
                                     }
                                 },
                                 onFindChannels = { tab = Tab.SEARCH },
+                                onConnect = { pages = pages + SETTINGS },
                             )
                         }
                     }
@@ -328,13 +333,19 @@ private fun TabContent(
     refreshing: Boolean,
     onRefresh: () -> Unit,
     onFindChannels: () -> Unit,
+    onConnect: () -> Unit,
 ) = when (tab) {
-    Tab.FOR_YOU -> FeedScreen(forYou, FeedKind.FOR_YOU, actions, padding, onFindChannels)
-    Tab.NEW_TO_YOU -> FeedScreen(newToYou, FeedKind.NEW_TO_YOU, actions, padding, onFindChannels)
+    Tab.FOR_YOU -> FeedScreen(
+        forYou, FeedKind.FOR_YOU, actions, padding, onFindChannels, onConnect,
+    )
+    Tab.NEW_TO_YOU -> FeedScreen(
+        newToYou, FeedKind.NEW_TO_YOU, actions, padding, onFindChannels, onConnect,
+    )
     Tab.SUBSCRIPTIONS -> {
         val videos by remember { library.subscriptionVideos() }.collectAsStateWithLifecycle(null)
         SubscriptionsScreen(
             subscriptions, videos, refreshing, onRefresh, actions, padding, onFindChannels,
+            onConnect,
         )
     }
     Tab.SEARCH -> SearchScreen(search, subscribedIds, setSubscribed, actions, padding)
@@ -346,6 +357,7 @@ private fun PageBar(
     title: String,
     onBack: (() -> Unit)?,
     onHistory: (() -> Unit)?,
+    onSettings: (() -> Unit)?,
     onClearHistory: (() -> Unit)?,
 ) {
     var confirming by remember { mutableStateOf(false) }
@@ -364,6 +376,9 @@ private fun PageBar(
         actions = {
             if (onHistory != null) {
                 IconButton(onHistory) { Icon(painterResource(R.drawable.ic_history), "History") }
+            }
+            if (onSettings != null) {
+                IconButton(onSettings) { Icon(painterResource(R.drawable.ic_settings), "Settings") }
             }
             if (onClearHistory != null) {
                 IconButton({ confirming = true }) {

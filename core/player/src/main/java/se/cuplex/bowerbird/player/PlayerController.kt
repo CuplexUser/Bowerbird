@@ -3,6 +3,7 @@ package se.cuplex.bowerbird.player
 import android.content.ComponentName
 import android.content.Context
 import android.net.ConnectivityManager
+import android.net.NetworkCapabilities
 import android.util.Log
 import androidx.media3.common.AudioAttributes
 import androidx.media3.common.C
@@ -49,6 +50,8 @@ class PlayerController(
     private val context: Context,
     private val sources: Map<String, VideoSource>,
     private val listener: WatchListener,
+    /** The largest picture height to load, given whether the phone is on mobile data. */
+    private val maxHeight: (onMobileData: Boolean) -> Int,
 ) {
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.Main.immediate)
     private val _state = MutableStateFlow<NowPlaying?>(null)
@@ -135,7 +138,7 @@ class PlayerController(
         _state.value = NowPlaying(video)
         watchedMsAtLoad = watchedMs
         val source = sources.getValue(sourceOf(video.id))
-        val maxHeight = if (isOnMeteredNetwork()) METERED_HEIGHT else MAX_HEIGHT
+        val maxHeight = maxHeight(isOnMobileData())
         // Live streams bring all sizes in one, so the limit has to be given to the player too.
         player.trackSelectionParameters = player.trackSelectionParameters.buildUpon()
             .setMaxVideoSize(Int.MAX_VALUE, maxHeight).build()
@@ -173,8 +176,12 @@ class PlayerController(
         }
     }
 
-    private fun isOnMeteredNetwork(): Boolean =
-        context.getSystemService(ConnectivityManager::class.java).isActiveNetworkMetered
+    private fun isOnMobileData(): Boolean {
+        val manager = context.getSystemService(ConnectivityManager::class.java)
+        // With a VPN, this includes the network that the VPN runs on.
+        return manager.getNetworkCapabilities(manager.activeNetwork)
+            ?.hasTransport(NetworkCapabilities.TRANSPORT_CELLULAR) == true
+    }
 
     /** Streams can expire or be refused halfway, so continue with the next playback method. */
     private fun recover(error: PlaybackException) {
@@ -220,7 +227,5 @@ class PlayerController(
         const val TAG = "BowerbirdPlayer"
         const val TICK_MS = 1_000L
         const val WORKED_FOR_MS = 30_000L
-        const val MAX_HEIGHT = 1080
-        const val METERED_HEIGHT = 720
     }
 }
