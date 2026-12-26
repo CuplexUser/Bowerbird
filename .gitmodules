@@ -1,0 +1,3 @@
+[submodule "third_party/PipePipeExtractor"]
+	path = third_party/PipePipeExtractor
+	url = https://github.com/InfinityLoop1308/PipePipeExtractor.git
