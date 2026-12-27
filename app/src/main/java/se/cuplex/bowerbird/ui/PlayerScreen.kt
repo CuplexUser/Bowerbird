@@ -46,7 +46,6 @@ import kotlinx.coroutines.delay
 import java.util.concurrent.atomic.AtomicLong
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.produceState
-import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.mutableStateListOf
 import androidx.compose.runtime.mutableStateOf
@@ -112,6 +111,7 @@ internal fun PlayerScreen(
     showControls: Boolean,
     player: PlayerActions,
     videos: VideoActions,
+    comments: CommentsViewModel,
     chat: PlayerChat,
 ) {
     val scope = rememberCoroutineScope()
@@ -143,7 +143,7 @@ internal fun PlayerScreen(
         Surface(Modifier.fillMaxSize().graphicsLayer { translationY = offset.value }) {
             PlayerContent(
                 controller, now, source, subscribed, liked, videoOnly, showControls, player,
-                videos, chat, onVideoBottom = { videoBottom = it },
+                videos, comments, chat, onVideoBottom = { videoBottom = it },
             )
         }
     }
@@ -160,6 +160,7 @@ private fun PlayerContent(
     showControls: Boolean,
     player: PlayerActions,
     videos: VideoActions,
+    comments: CommentsViewModel,
     chat: PlayerChat,
     onVideoBottom: (Float) -> Unit,
 ) {
@@ -190,7 +191,9 @@ private fun PlayerContent(
                 }
             }
         }
-        if (!videoOnly) Details(controller, now, source, subscribed, liked, player, videos, chat)
+        if (!videoOnly) {
+            Details(controller, now, source, subscribed, liked, player, videos, comments, chat)
+        }
     }
 }
 
@@ -247,6 +250,8 @@ private fun PlaybackError(text: String, onRetry: () -> Unit) = Column(
     Button(onRetry) { Text("Try again") }
 }
 
+private enum class DetailsTab { CHAT, ABOUT, COMMENTS }
+
 @kotlin.OptIn(androidx.compose.material3.ExperimentalMaterial3Api::class)
 @Composable
 private fun Details(
@@ -257,6 +262,7 @@ private fun Details(
     liked: Boolean,
     player: PlayerActions,
     videos: VideoActions,
+    comments: CommentsViewModel,
     chat: PlayerChat,
 ) {
     val video = now.video
@@ -274,14 +280,18 @@ private fun Details(
             }
         }
     }
-    if (!isOpen || !video.isLive && !hasReplay) {
-        About(now, subscribed, liked, player, videos)
-        return
-    }
+    val hasChat = isOpen && (video.isLive || hasReplay)
+    val tabs = listOfNotNull(
+        DetailsTab.CHAT.takeIf { hasChat },
+        DetailsTab.ABOUT,
+        DetailsTab.COMMENTS.takeIf { source.hasComments && !video.isLive },
+    )
+    var chosen by rememberSaveable(video.id) { mutableStateOf<DetailsTab?>(null) }
     // A live chat is why people open a stream, but a recorded one is only an extra.
-    var tab by rememberSaveable(video.id) { mutableIntStateOf(if (video.isLive) 0 else 1) }
+    val tab = chosen?.takeIf { it in tabs }
+        ?: if (hasChat && video.isLive) DetailsTab.CHAT else DetailsTab.ABOUT
     val position = remember(video.id) { AtomicLong(controller.player.currentPosition) }
-    if (!video.isLive) {
+    if (hasChat && !video.isLive) {
         LaunchedEffect(video.id) {
             while (true) {
                 position.set(controller.player.currentPosition)
@@ -290,15 +300,20 @@ private fun Details(
         }
     }
     Column(Modifier.fillMaxSize()) {
-        PrimaryTabRow(tab) {
-            Tab(
-                tab == 0, { tab = 0 },
-                text = { Text(if (video.isLive) "Live chat" else "Chat replay") },
-            )
-            Tab(tab == 1, { tab = 1 }, text = { Text("About") })
+        if (tabs.size > 1) {
+            PrimaryTabRow(tabs.indexOf(tab)) {
+                tabs.forEach {
+                    val title = when (it) {
+                        DetailsTab.CHAT -> if (video.isLive) "Live chat" else "Chat replay"
+                        DetailsTab.ABOUT -> "About"
+                        DetailsTab.COMMENTS -> "Comments"
+                    }
+                    Tab(it == tab, { chosen = it }, text = { Text(title) })
+                }
+            }
         }
-        if (tab == 0) {
-            ChatPanel(
+        when (tab) {
+            DetailsTab.CHAT -> ChatPanel(
                 chat.model, video.id,
                 events = {
                     if (video.isLive) {
@@ -309,8 +324,11 @@ private fun Details(
                 },
                 chat.settings, chat.writer.takeIf { video.isLive },
             )
-        } else {
-            About(now, subscribed, liked, player, videos)
+            DetailsTab.ABOUT -> About(now, subscribed, liked, player, videos)
+            DetailsTab.COMMENTS -> CommentsPanel(
+                comments, source, video.id, video.channelId, videos.openChannel,
+                seekTo = { controller.player.seekTo(it * 1_000) },
+            )
         }
     }
 }
@@ -332,7 +350,7 @@ private fun About(
         item {
             Column(Modifier.padding(horizontal = 20.dp).padding(top = 16.dp)) {
                 Text(video.title, style = MaterialTheme.typography.headlineSmall)
-                val facts = video.facts()
+                val facts = video.facts(opened?.likeCount)
                 if (facts.isNotEmpty()) {
                     Text(
                         facts, Modifier.padding(top = 4.dp),

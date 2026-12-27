@@ -8,6 +8,8 @@ import org.schabi.newpipe.extractor.Page
 import org.schabi.newpipe.extractor.ServiceList
 import org.schabi.newpipe.extractor.channel.ChannelInfo
 import org.schabi.newpipe.extractor.channel.ChannelInfoItem
+import org.schabi.newpipe.extractor.comments.CommentsInfo
+import org.schabi.newpipe.extractor.comments.CommentsInfoItem
 import org.schabi.newpipe.extractor.search.SearchInfo
 import org.schabi.newpipe.extractor.services.youtube.search.filter.YoutubeFilters
 import org.schabi.newpipe.extractor.stream.StreamInfoItem
@@ -17,6 +19,7 @@ import org.w3c.dom.Node
 import se.cuplex.bowerbird.model.Channel
 import se.cuplex.bowerbird.model.Video
 import se.cuplex.bowerbird.source.ChannelPage
+import se.cuplex.bowerbird.source.Comment
 import se.cuplex.bowerbird.source.Paged
 import se.cuplex.bowerbird.source.SearchResult
 import org.schabi.newpipe.extractor.MultiInfoItemsCollector
@@ -113,6 +116,46 @@ internal class YouTubeCatalog {
         kiosk.fetchPage()
         val videos = kiosk.initialPage.items.mapNotNull { video(it) }.filter { it.isLive }
         return Paged(videos.distinctBy { it.id }.sortedByDescending { it.viewCount ?: 0 }, null)
+    }
+
+    /** The most popular comments first. Null when they are turned off. */
+    fun comments(videoId: String): Paged<Comment>? {
+        val url = "$BASE/watch?v=$videoId"
+        val extractor = youtube.getCommentsExtractor(url)
+        extractor.fetchPage()
+        if (extractor.isCommentsDisabled) return null
+        val first = extractor.initialPage
+        return comments(url, first.items, first.nextPage)
+    }
+
+    private fun comments(url: String, items: List<CommentsInfoItem>, next: Page?): Paged<Comment> =
+        page(items, next, { comment(url, it) }) {
+            CommentsInfo.getMoreItems(youtube, url, it).let { more -> more.items to more.nextPage }
+        }
+
+    private fun comment(url: String, item: CommentsInfoItem): Comment? {
+        val replies = item.replies?.takeIf(Page::isValid)
+        return Comment(
+            id = item.commentId ?: return null,
+            author = Channel(
+                "yt:${item.uploaderId.orEmpty()}", item.uploaderName.orEmpty(),
+                item.uploaderAvatarUrl.orNull(),
+            ),
+            html = item.commentText?.content.orEmpty(),
+            publishedAt = item.uploadDate?.offsetDateTime()?.toInstant(),
+            likeCount = item.likeCount.takeIf { it >= 0 }?.toLong(),
+            isPinned = item.isPinned,
+            isLikedByCreator = item.isHeartedByUploader,
+            replyCount = item.replyCount.coerceAtLeast(0),
+            replies = replies?.let { page ->
+                {
+                    io {
+                        val more = CommentsInfo.getMoreItems(youtube, url, page)
+                        comments(url, more.items, more.nextPage)
+                    }
+                }
+            },
+        )
     }
 
     fun video(item: InfoItem, owner: Channel? = null): Video? {

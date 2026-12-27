@@ -25,3 +25,6 @@ keystore.properties
 
 # The Google sign-in client. It ends up in the app, but stays out of the public source.
 /google-client.properties
+
+# Opens the download of updates on the website.
+/update-key.properties

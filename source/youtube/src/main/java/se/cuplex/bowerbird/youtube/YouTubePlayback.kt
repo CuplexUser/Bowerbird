@@ -72,6 +72,7 @@ internal class YouTubePlayback(context: Context, private val catalog: YouTubeCat
         return OpenedVideo(
             video, channel, info.description?.content.orEmpty(),
             info.relatedItems.orEmpty().mapNotNull { catalog.video(it) }, media, label,
+            info.likeCount.takeIf { it >= 0 },
         )
     }
 

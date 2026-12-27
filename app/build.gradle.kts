@@ -19,6 +19,12 @@ val googleClient = Properties().apply {
     if (file.exists()) file.inputStream().use { load(it) }
 }
 
+// Opens the download of updates on the website, from update-key.properties (git-ignored).
+val updateKey = Properties().apply {
+    val file = rootProject.file("update-key.properties")
+    if (file.exists()) file.inputStream().use { load(it) }
+}
+
 // The version is set in version.properties in the project root.
 val versionProperties = Properties().apply {
     rootProject.file("version.properties").inputStream().use { load(it) }
@@ -41,6 +47,9 @@ android {
         )) {
             buildConfigField("String", field, "\"${googleClient.getProperty(key).orEmpty().trim()}\"")
         }
+        buildConfigField(
+            "String", "UPDATE_KEY", "\"${updateKey.getProperty("updateKey").orEmpty().trim()}\"",
+        )
     }
 
     signingConfigs {

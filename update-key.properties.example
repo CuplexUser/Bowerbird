@@ -1,0 +1,4 @@
+# Lets the app download updates from its website, where people need a password.
+# Copy this file to update-key.properties and enter a long random text. The website needs the same
+# one, as the secret UPDATE_KEY. Git ignores the copy.
+updateKey=

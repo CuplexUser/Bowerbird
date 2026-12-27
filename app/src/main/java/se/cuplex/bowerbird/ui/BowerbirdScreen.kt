@@ -116,6 +116,7 @@ internal fun BowerbirdScreen(
     val history = viewModel { HistoryViewModel(library) }
     val live = viewModel { LiveViewModel(library) }
     val chat = viewModel { ChatViewModel() }
+    val comments = viewModel { CommentsViewModel() }
     val account by app.account.state.collectAsStateWithLifecycle()
     val rumble by app.rumble.state.collectAsStateWithLifecycle()
     val rumbleOn by app.settings.rumble.collectAsStateWithLifecycle()
@@ -348,6 +349,7 @@ internal fun BowerbirdScreen(
                     share = share,
                 ),
                 videos = actions,
+                comments = comments,
                 chat = PlayerChat(
                     chat, app.settings,
                     ChatWriter(

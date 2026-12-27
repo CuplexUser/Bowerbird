@@ -40,7 +40,7 @@ internal class Release(
             json.getString("sha256").lowercase(), json.optString("notes"),
         ).also {
             // The file has to come from the same place as the announcement.
-            if (!it.url.startsWith(Updates.SITE)) throw IOException("Unexpected download address")
+            if (!it.url.startsWith("${Updates.SITE}/")) throw IOException("Unexpected download address")
         }
     }
 }
@@ -129,7 +129,13 @@ internal class Updates(private val context: Context) {
     /** Returns the SHA-256 of what was downloaded. */
     private suspend fun fetch(url: String, file: File): String = withContext(Dispatchers.IO) {
         val digest = MessageDigest.getInstance("SHA-256")
-        client.newCall(Request.Builder().url(url).build()).execute().use { response ->
+        // People need a password on the website. The app has its own key instead.
+        val request = Request.Builder().url(url)
+            .header("Authorization", "Bearer ${BuildConfig.UPDATE_KEY}").build()
+        client.newCall(request).execute().use { response ->
+            if (response.code == 401) {
+                throw IOException("Download the new version from Bowerbird's website instead.")
+            }
             if (!response.isSuccessful) {
                 throw IOException("The website answered with error ${response.code}.")
             }

@@ -105,6 +105,23 @@ class YouTubeLiveTest {
     }
 
     @Test
+    fun `comments have likes, replies and more pages`() = runBlocking {
+        val page = catalog.comments("aqz-KE-bpKQ")!!
+        println("Comments: ${page.items.size}")
+        page.items.take(4).forEach {
+            println("${it.author.name}, ${it.publishedAt}, ${it.likeCount}, ${it.replyCount}: ${it.html.take(80)}")
+        }
+        assertTrue(page.items.size >= 10)
+        assertTrue(page.items.all { it.author.id.startsWith("yt:UC") && it.publishedAt != null })
+        assertTrue(page.items.any { (it.likeCount ?: 0) > 100 })
+        val replies = page.items.firstNotNullOf { it.replies }()
+        println("Replies: ${replies.items.size}, first ${replies.items.first().html.take(80)}")
+        assertTrue(replies.items.isNotEmpty())
+        val seen = page.items.map { it.id }.toSet()
+        assertTrue(page.more!!().items.any { it.id !in seen })
+    }
+
+    @Test
     fun `links are recognized`() {
         listOf(
             "https://www.youtube.com/watch?v=aqz-KE-bpKQ",

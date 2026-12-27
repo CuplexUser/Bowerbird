@@ -21,6 +21,7 @@ history on your phone. It is named after the bird that collects things it likes.
 - **Live:** what your channels are streaming now, and popular streams from both sites.
 - **Live chat** with channel emotes. Messages that moderators remove disappear here too. You can
   write yourself, hide people or words, and read the recorded chat of past YouTube streams.
+- **Comments and likes** of YouTube videos. Tap a time in a comment to jump there.
 - **YouTube and Rumble** in the same feeds. Rumble can be turned off.
 - **Search, channel pages and history.** You can remove single videos or everything.
 - **Background playback** with the screen off, picture-in-picture, and a mini-player.
@@ -52,6 +53,7 @@ Not tried in the app yet:
   Rumble's other lists look
 - YouTube's live chat with its new look, and its recorded chats. Reading both works in tests on a
   computer
+- Jumping to a time from a comment
 - Importing from a file on a phone
 - Long-term use
 
@@ -145,16 +147,20 @@ secret. Git ignores that file. Everything else works without it.
    & "C:\Program Files\Android\Android Studio\jbr\bin\keytool.exe" -genkeypair -keystore "$HOME\.android\bowerbird-release.jks" -alias bowerbird -keyalg RSA -keysize 4096 -validity 36500 -dname "CN=Bowerbird"
    ```
 
-2. Set the version in [version.properties](version.properties). `versionCode` must go up every
+2. Once, copy `update-key.properties.example` to `update-key.properties` and enter a long random
+   text. The website asks people for a password before a download, and the app shows this key
+   instead. Git ignores that file too.
+3. Set the version in [version.properties](version.properties). `versionCode` must go up every
    time.
-3. Build the APK, which ends up in `app/build/outputs/apk/release/app-release.apk`:
+4. Build the APK, which ends up in `app/build/outputs/apk/release/app-release.apk`:
 
    ```sh
    ./gradlew :app:assembleRelease
    ```
 
 The update check reads `release.json` from the website: `versionCode`, `versionName`, `url`,
-`sha256` and `notes`. The address is in `Updates.kt`. If you build your own version, change it.
+`sha256` and `notes`. It then downloads the file with the update key in the `Authorization` header.
+The address is in `Updates.kt`. If you build your own version, change it.
 
 Keep a backup of the key and its password. Without them you can't update an installed app.
 

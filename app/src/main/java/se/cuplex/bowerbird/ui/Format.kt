@@ -32,10 +32,13 @@ internal fun formatAge(at: Instant, now: Instant = Instant.now()): String {
 }
 
 /** Views and age, as far as they are known. */
-internal fun Video.facts(): String = listOfNotNull(
+internal fun Video.facts(likeCount: Long? = null): String = listOfNotNull(
     viewCount?.let { if (isLive) "${formatCount(it)} watching" else "${formatCount(it)} views" },
+    likeCount?.let(::formatLikes),
     publishedAt?.takeUnless { isLive }?.let(::formatAge),
 ).joinToString(", ")
+
+internal fun formatLikes(count: Long) = if (count == 1L) "1 like" else "${formatCount(count)} likes"
 
 /** The main reason for a recommendation in one short sentence, or null when it says little. */
 internal fun Recommendation.reason(): String? {

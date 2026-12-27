@@ -6,6 +6,7 @@ import kotlinx.coroutines.flow.emptyFlow
 import se.cuplex.bowerbird.model.Channel
 import se.cuplex.bowerbird.model.ChatEvent
 import se.cuplex.bowerbird.model.Video
+import java.time.Instant
 
 /**
  * A site that videos come from. The rest of the app only knows this interface. Every video and
@@ -45,6 +46,12 @@ interface VideoSource {
     /** The recorded chat, in step with the [position] of the video in milliseconds. */
     fun chatReplay(videoId: String, position: () -> Long): Flow<ChatEvent> = emptyFlow()
 
+    /** Whether [comments] can be asked for. */
+    val hasComments: Boolean get() = false
+
+    /** What people wrote about a video, the most popular first. Null when that is turned off. */
+    suspend fun comments(videoId: String): Paged<Comment>? = null
+
     /** The public web address, for sharing. */
     fun webUrl(videoId: String): String
 
@@ -60,6 +67,22 @@ sealed interface SearchResult {
     data class OfChannel(val channel: Channel) : SearchResult
 }
 
+class Comment(
+    val id: String,
+    val author: Channel,
+    /** The text with its links and line breaks. */
+    val html: String,
+    /** About when, as sites only say how long ago it was. */
+    val publishedAt: Instant?,
+    /** Null when the source doesn't tell. */
+    val likeCount: Long?,
+    val isPinned: Boolean,
+    val isLikedByCreator: Boolean,
+    val replyCount: Int,
+    /** Loads the replies. Null when there are none. */
+    val replies: (suspend () -> Paged<Comment>)?,
+)
+
 class ChannelPage(val channel: Channel, val uploads: Paged<Video>)
 
 class OpenedVideo(
@@ -70,4 +93,6 @@ class OpenedVideo(
     val media: MediaSource,
     /** How it is being streamed, such as "SABR 1080p", for the details panel. */
     val streamLabel: String,
+    /** Null when the source or the channel doesn't tell. */
+    val likeCount: Long? = null,
 )

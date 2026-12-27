@@ -58,6 +58,10 @@ class YouTubeSource(context: Context) : VideoSource {
     override fun chatReplay(videoId: String, position: () -> Long): Flow<ChatEvent> =
         YouTubeChat().replay(rawId(videoId), position)
 
+    override val hasComments = true
+
+    override suspend fun comments(videoId: String) = io { catalog.comments(rawId(videoId)) }
+
     override fun webUrl(videoId: String) = "https://youtu.be/${rawId(videoId)}"
 
     override fun videoIdFrom(url: String) = YouTubeCatalog.videoIdFrom(url)?.let { "$id:$it" }
