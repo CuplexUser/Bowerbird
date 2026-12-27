@@ -69,6 +69,15 @@ class YouTubeLiveTest {
     }
 
     @Test
+    fun `related videos load without the video`() {
+        val related = catalog.related("aqz-KE-bpKQ")
+        println("Related: ${related.size}")
+        related.take(3).forEach(::println)
+        assertTrue(related.size >= 8)
+        assertTrue(related.all { it.channelId.startsWith("yt:UC") && it.title.isNotEmpty() })
+    }
+
+    @Test
     fun `chat shows real emoji and names channel emoji`() {
         val message = JSONObject(
             """{"runs":[{"text":"hi "},{"emoji":{"emojiId":"\uD83E\uDDA2","shortcuts":[":swan:"]}},

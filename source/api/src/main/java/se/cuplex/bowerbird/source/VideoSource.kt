@@ -23,6 +23,9 @@ interface VideoSource {
     /** The newest uploads, fetched as cheaply as possible because every subscription is polled. */
     suspend fun recentUploads(channelId: String): List<Video>
 
+    /** Videos that the site shows next to this one. */
+    suspend fun related(videoId: String): List<Video>
+
     /**
      * Loads a video and its streams. Each higher [attempt] uses the next playback method, and
      * null means that no methods are left. [maxHeight] limits the picture, to save data.

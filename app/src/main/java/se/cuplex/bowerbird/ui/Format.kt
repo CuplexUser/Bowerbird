@@ -40,6 +40,7 @@ internal fun Video.facts(): String = listOfNotNull(
 /** The main reason for a recommendation in one short sentence, or null when it says little. */
 internal fun Recommendation.reason(): String? {
     if (isExploration) return "Something different, to see if you like it"
+    video.foundThrough?.let { return "Goes with “$it”" }
     fun value(feature: Feature) = features[feature] ?: 0.0
     return when {
         value(Feature.LIVE) == 1.0 -> "Live now"

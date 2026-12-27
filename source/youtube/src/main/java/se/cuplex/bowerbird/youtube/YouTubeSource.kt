@@ -30,6 +30,8 @@ class YouTubeSource(context: Context) : VideoSource {
 
     override suspend fun recentUploads(channelId: String) = io { catalog.feed(rawId(channelId)) }
 
+    override suspend fun related(videoId: String) = io { catalog.related(rawId(videoId)) }
+
     override suspend fun open(videoId: String, attempt: Int, maxHeight: Int) = io {
         YouTubeClient.entries.getOrNull(attempt)?.let { playback.open(rawId(videoId), it, maxHeight) }
     }

@@ -17,7 +17,9 @@ import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.withContext
 import se.cuplex.bowerbird.MainActivity
 import se.cuplex.bowerbird.data.Library
+import se.cuplex.bowerbird.model.Video
 import se.cuplex.bowerbird.model.rawId
+import se.cuplex.bowerbird.model.sourceOf
 import se.cuplex.bowerbird.youtube.account.ExportState
 import se.cuplex.bowerbird.youtube.account.GoogleApiException
 import se.cuplex.bowerbird.youtube.account.HistoryExport
@@ -147,7 +149,6 @@ class AccountSync(private val context: Context, private val library: Library) {
                     channels, stored.getStringSet(SYNCED_CHANNELS, null).orEmpty(),
                 )
                 library.importLikes(youTube.likes(token, LIKES))
-                addDetails(token)
                 val now = Instant.now()
                 stored.edit().putBoolean(CONNECTED, true).putLong(SYNCED_AT, now.toEpochMilli())
                     .putString(CHANNEL_NAME, name)
@@ -309,22 +310,15 @@ class AccountSync(private val context: Context, private val library: Library) {
     private suspend fun save(file: ImportedFile): Int {
         if (file.channels.isNotEmpty()) library.syncSubscriptions(file.channels, emptySet())
         library.importWatched(file.watched)
-        if (_state.value.connected) {
-            try {
-                withToken(Permission.YOUTUBE) { addDetails(it) }
-            } catch (e: CancellationException) {
-                throw e
-            } catch (e: Exception) {
-                Log.w(TAG, "No details for the history yet", e) // The next sync tries again.
-            }
-        }
+        library.addDetails()
         return file.watched.size
     }
 
-    /** Looks up topics and lengths of imported videos, which the feeds learn a lot from. */
-    private suspend fun addDetails(token: String) {
-        val ids = library.watchedWithoutDetails().map(::rawId)
-        library.saveDetails(youTube.videos(token, ids))
+    /** Full details from YouTube's official interface, or nothing when not connected. */
+    suspend fun lookUp(ids: List<String>): List<Video> {
+        val own = ids.filter { sourceOf(it) == "yt" }.map(::rawId)
+        if (!_state.value.connected || own.isEmpty()) return emptyList()
+        return withToken(Permission.YOUTUBE) { youTube.videos(it, own) }
     }
 
     private suspend fun <T> withToken(

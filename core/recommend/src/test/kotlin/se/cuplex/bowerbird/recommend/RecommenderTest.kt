@@ -160,12 +160,32 @@ class RecommenderTest {
     }
 
     @Test
+    fun `new to you can sort a long list of unknown topics`() {
+        // Java checks whether a sort order contradicts itself, but only notices in long lists.
+        val videos = (1..600).map { video("v-$it", "c-$it") }
+        repeat(20) { round ->
+            assertEquals(30, recommender.newToYou(videos, UserState(), now, 30, Random(round)).size)
+        }
+    }
+
+    @Test
     fun `for you keeps the discovery share`() {
         val subscribed = (1..40).map { video("s-$it", "s-$it") }
         val discovery = (1..40).map { video("d-$it", "d-$it") }
         val user = UserState(subscribed.map { it.channelId }.toSet())
         val feed = recommender.forYou(subscribed + discovery, user, now, 20)
         assertEquals(4, feed.count { it.video.id.startsWith("d-") })
+    }
+
+    @Test
+    fun `for you has only subscriptions when the discovery share is zero`() {
+        val subscribed = (1..5).map { video("s-$it", "s-$it") }
+        val discovery = (1..40).map { video("d-$it", "d-$it") }
+        val none = Recommender(settings = FeedSettings(discoveryShare = 0.0), zone = ZoneOffset.UTC)
+        val user = UserState(subscribed.map { it.channelId }.toSet())
+        assertEquals(5, none.forYou(subscribed + discovery, user, now, 20).size)
+        // Someone without subscriptions would otherwise see nothing.
+        assertEquals(20, none.forYou(discovery, UserState(), now, 20).size)
     }
 
     /** Chess videos in the top 10 for a cooking fan who just watched [count] chess videos. */

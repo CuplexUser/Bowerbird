@@ -19,6 +19,8 @@ data class UserState(
     val blockedChannels: Set<String> = emptySet(),
     val history: List<WatchEvent> = emptyList(),
     val impressions: List<Impression> = emptyList(),
+    /** What the user did with earlier recommendations, oldest first. */
+    val outcomes: List<Outcome> = emptyList(),
 )
 
 data class FeedSettings(
@@ -54,6 +56,10 @@ class Recommender(
     ): List<Recommendation> {
         val scored = score(candidates, user, now)
         val (subscribed, discovery) = scored.partition { it.video.channelId in user.subscriptions }
+        // Without subscriptions there is nothing else to show.
+        if (settings.discoveryShare == 0.0 && user.subscriptions.isNotEmpty()) {
+            return arrange(subscribed, user, now, limit) { listOf(subscribed) }
+        }
         return arrange(scored, user, now, limit) { picked ->
             val found = picked.count { it.video.channelId !in user.subscriptions }
             val wantsDiscovery = found < ((picked.size + 1) * settings.discoveryShare).toInt()
@@ -80,10 +86,10 @@ class Recommender(
         // user has rejected are not unknown and stay out.
         val exploration = scored
             .filter { it.features.getValue(Feature.DISLIKED_TOPIC) < 0.2 }
-            .sortedByDescending {
-                1 - it.features.getValue(Feature.LONG_TERM_TOPIC) + random.nextDouble() * 0.5
-            }
-            .map { it.copy(isExploration = true) }
+            // Each video draws its random part once, or the sort order would contradict itself.
+            .map { it to 1 - it.features.getValue(Feature.LONG_TERM_TOPIC) + random.nextDouble() * 0.5 }
+            .sortedByDescending { it.second }
+            .map { (item) -> item.copy(isExploration = true) }
         return arrange(scored, user, now, limit) { picked ->
             val explored = picked.count { it.isExploration }
             val wantsExploration =
@@ -112,8 +118,9 @@ class Recommender(
         val topics = TopicModel((candidates + user.history.map { it.video }).distinctBy { it.id })
         val profile = TasteProfile(user.history, topics, now, zone)
 
+        val usableByChannel = usable.groupBy { it.channelId }
         return candidates.groupBy { it.channelId }.flatMap { (channelId, uploads) ->
-            val unseen = usable.filterByChannel(channelId)
+            val unseen = usableByChannel[channelId].orEmpty()
             val halfLife = freshnessHalfLife(uploads)
             val typicalViews = uploads.mapNotNull { it.viewCount }.sorted()
                 .let { it.getOrNull(it.size / 2) }
@@ -131,10 +138,6 @@ class Recommender(
             }.sortedByDescending { it.score }.take(CANDIDATES_PER_CHANNEL)
                 .map { it.copy(moreFromChannel = unseen.size - 1) }
         }.sortedByDescending { it.score }
-    }
-
-    private fun List<Video>.filterByChannel(channelId: String) = filter {
-        it.channelId == channelId
     }
 
     private fun features(

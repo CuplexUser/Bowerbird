@@ -53,7 +53,7 @@ class YouTubeAccount {
     /** Full details, by plain YouTube ID. Deleted and private videos are left out. */
     suspend fun videos(token: String, ids: Collection<String>): List<Video> =
         ids.distinct().chunked(PAGE).flatMap { batch ->
-            val url = "$API/videos?part=snippet,contentDetails,statistics".toHttpUrl().newBuilder()
+            val url = "$API/videos?part=snippet,contentDetails,statistics,liveStreamingDetails".toHttpUrl().newBuilder()
                 .addQueryParameter("id", batch.joinToString(",")).build()
             api.get(url, token).getArray("items").orEmpty()
                 .filterIsInstance<JsonObject>().mapNotNull(::video)
@@ -111,7 +111,12 @@ class YouTubeAccount {
                 channelId = "yt:$channelId",
                 channelName = snippet.getString("channelTitle").orEmpty(),
                 title = snippet.getString("title").orEmpty(),
-                publishedAt = snippet.getString("publishedAt")?.let(::instant),
+                // A planned stream counts from its start, so that no feed shows it before.
+                publishedAt = (
+                    item.getObject("liveStreamingDetails")?.getString("scheduledStartTime")
+                        ?.takeIf { snippet.getString("liveBroadcastContent") == "upcoming" }
+                        ?: snippet.getString("publishedAt")
+                    )?.let(::instant),
                 durationSeconds = item.getObject("contentDetails")?.getString("duration")
                     ?.let(::seconds)?.takeIf { it > 0 },
                 tags = snippet.getArray("tags").orEmpty().filterIsInstance<String>(),

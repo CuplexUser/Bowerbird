@@ -46,6 +46,7 @@ class SyncWorker(context: Context, parameters: WorkerParameters) :
         val isDue = state.syncedAt?.let { it < Instant.now().minus(Duration.ofHours(20)) } ?: true
         if (state.connected && isDue) app.account.sync()
         app.library.refreshSubscriptions(Duration.ofHours(1))
+        app.library.discover()
         return Result.success()
     }
 

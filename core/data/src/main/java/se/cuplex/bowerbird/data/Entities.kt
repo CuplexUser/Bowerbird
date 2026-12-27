@@ -8,7 +8,9 @@ import androidx.room.TypeConverter
 import se.cuplex.bowerbird.model.Channel
 import se.cuplex.bowerbird.model.Reaction
 import se.cuplex.bowerbird.model.Video
+import se.cuplex.bowerbird.recommend.Feature
 import java.time.Instant
+import java.util.Locale
 
 @Entity(tableName = "videos", indices = [Index("channelId"), Index("publishedAt")])
 data class VideoRow(
@@ -27,10 +29,11 @@ data class VideoRow(
     val updatedAt: Instant,
     /** When it last turned up as a suggestion next to something the user watched. */
     val discoveredAt: Instant?,
+    val foundThrough: String? = null,
 ) {
     fun toVideo() = Video(
         id, channelId, channelName, title, publishedAt, durationSeconds, tags, category,
-        viewCount, isLive, isShort, thumbnailUrl,
+        viewCount, isLive, isShort, thumbnailUrl, foundThrough,
     )
 }
 
@@ -65,7 +68,15 @@ data class ImpressionRow(
     val videoId: String,
     val channelId: String,
     val at: Instant,
+    /** Place in the feed, starting at 0. */
+    val position: Int? = null,
+    /** What the ranking knew, to learn from what the user did next. */
+    val features: Map<Feature, Double>? = null,
 )
+
+/** A video whose related videos have been looked up. */
+@Entity(tableName = "seeds")
+data class SeedRow(@PrimaryKey val videoId: String, val at: Instant)
 
 /** Where to resume a video that was not finished. */
 @Entity(tableName = "positions")
@@ -86,6 +97,19 @@ internal class Converters {
 
     @TypeConverter
     fun millisToInstant(value: Long?): Instant? = value?.let(Instant::ofEpochMilli)
+
+    @TypeConverter
+    fun featuresToText(value: Map<Feature, Double>?): String? = value?.entries
+        ?.joinToString(",") { (feature, amount) -> "${feature.name}=${"%.3f".format(Locale.ROOT, amount)}" }
+
+    /** Leaves out features that a newer version of the app no longer has. */
+    @TypeConverter
+    fun textToFeatures(value: String?): Map<Feature, Double>? = value?.split(',')
+        ?.mapNotNull { part ->
+            val feature = Feature.entries.find { it.name == part.substringBefore('=') }
+            val amount = part.substringAfter('=').toDoubleOrNull()
+            if (feature == null || amount == null) null else feature to amount
+        }?.toMap()
 
     @TypeConverter
     fun tagsToText(value: List<String>): String = value.joinToString("\n")

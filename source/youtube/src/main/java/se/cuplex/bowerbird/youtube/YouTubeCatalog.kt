@@ -1,5 +1,7 @@
 package se.cuplex.bowerbird.youtube
 
+import com.grack.nanojson.JsonObject
+import com.grack.nanojson.JsonWriter
 import okhttp3.Request
 import org.schabi.newpipe.extractor.InfoItem
 import org.schabi.newpipe.extractor.Page
@@ -17,6 +19,10 @@ import se.cuplex.bowerbird.model.Video
 import se.cuplex.bowerbird.source.ChannelPage
 import se.cuplex.bowerbird.source.Paged
 import se.cuplex.bowerbird.source.SearchResult
+import org.schabi.newpipe.extractor.MultiInfoItemsCollector
+import org.schabi.newpipe.extractor.services.youtube.YoutubeParsingHelper
+import org.schabi.newpipe.extractor.services.youtube.extractors.YoutubeLockupStreamInfoItemExtractor
+import org.schabi.newpipe.extractor.services.youtube.extractors.YoutubeStreamInfoItemExtractor
 import java.time.OffsetDateTime
 import javax.xml.parsers.DocumentBuilderFactory
 
@@ -75,6 +81,30 @@ internal class YouTubeCatalog {
                 thumbnailUrl = thumbnail(videoId),
             )
         }
+    }
+
+    /** The list next to a video, without loading the video itself. */
+    fun related(videoId: String): List<Video> {
+        val body = YoutubeParsingHelper
+            .prepareDesktopJsonBuilder(youtube.localization, youtube.contentCountry)
+            .value("videoId", videoId).done()
+        val answer = YoutubeParsingHelper.getJsonPostResponse(
+            "next", JsonWriter.string(body).toByteArray(), youtube.localization,
+        )
+        val items = answer.getObject("contents")?.getObject("twoColumnWatchNextResults")
+            ?.getObject("secondaryResults")?.getObject("secondaryResults")?.getArray("results")
+        val collector = MultiInfoItemsCollector(youtube.serviceId)
+        val dates = youtube.getTimeAgoParser(youtube.localization)
+        for (item in items.orEmpty().filterIsInstance<JsonObject>()) {
+            val lockup = item.getObject("lockupViewModel")
+            val old = item.getObject("compactVideoRenderer")
+            if (lockup?.getString("contentType") == "LOCKUP_CONTENT_TYPE_VIDEO") {
+                collector.commit(YoutubeLockupStreamInfoItemExtractor(lockup, dates))
+            } else if (old != null) {
+                collector.commit(YoutubeStreamInfoItemExtractor(old, dates))
+            }
+        }
+        return collector.items.mapNotNull { video(it) }
     }
 
     fun video(item: InfoItem, owner: Channel? = null): Video? {

@@ -2,6 +2,7 @@ package se.cuplex.bowerbird.data
 
 import org.junit.Assert.assertEquals
 import org.junit.Test
+import se.cuplex.bowerbird.recommend.Feature
 import java.time.Instant
 
 class MergeTest {
@@ -25,5 +26,12 @@ class MergeTest {
         val merged = merge(row(exact, 384, listOf("rust")), row(exact), datesAreExact = true)
         assertEquals(384L, merged.durationSeconds)
         assertEquals(listOf("rust"), merged.tags)
+    }
+
+    @Test
+    fun `features survive being stored, and unknown ones are left out`() {
+        val features = mapOf(Feature.FRESHNESS to 0.25, Feature.LIVE to 1.0)
+        val text = Converters().featuresToText(features)
+        assertEquals(features, Converters().textToFeatures("$text,REMOVED_FEATURE=0.5"))
     }
 }

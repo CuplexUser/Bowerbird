@@ -14,12 +14,15 @@ history on your phone. It is named after the bird that collects things it likes.
 
 - **For you:** a personal feed, mostly from your subscriptions, with limits on how often any
   one channel can appear.
-- **New to you:** recommendations from channels you don't subscribe to.
+- **New to you:** recommendations from channels you don't subscribe to, found through videos
+  you enjoyed.
 - **Subscriptions:** a plain chronological list, with no algorithm.
 - **Search, channel pages and history.** You can remove single videos or everything.
 - **Live streams** with live chat.
 - **Background playback** with the screen off, picture-in-picture, and a mini-player.
 - **Why am I seeing this?** shows the real numbers behind every recommendation.
+- Settings for how much of For you comes from new channels, for hiding Shorts, and for pausing
+  the watch history.
 - Up to 1080p, with separate limits for Wi-Fi and mobile data in the settings.
 - Opens YouTube links that you tap or share.
 - **Connect YouTube** to copy your subscriptions and likes once a day, from the channel you
@@ -30,7 +33,7 @@ videos are played without it.
 
 ## Status
 
-Tested on a Galaxy S22+ with Android 16 on December 26, 2026. Everything under
+Tested on a Galaxy S22+ with Android 16 on December 27, 2026. Everything under
 [Features](#features) works there, except that importing from a file
 has only been tested on a computer. It has not had long-term use yet.
 
@@ -38,8 +41,7 @@ Still to come:
 
 - Sending chat messages, and a list of live streams
 - Rumble in the app. Playing its live streams and reading its chat already worked in a test
-- More settings, backup and an update check
-- Letting the ranking weights adjust to you. For now only your tastes are learned
+- Backup and an update check
 
 ## How it works
 
@@ -72,6 +74,14 @@ at a time under fixed rules:
 - 3 to 6 videos per channel per day, depending on how much you like it, even if you refresh
 - a topic ranks lower the more of the feed it already fills
 - videos you keep scrolling past fade away
+
+**New channels** come from the lists YouTube shows next to videos you liked or watched to the
+end. Those are requested without your account, and each video contributes at most 12
+suggestions.
+
+**Learning:** the app remembers what it knew about each recommendation when it showed it, and
+compares that with what you did next. From the last 30 days of this it adjusts how much each
+signal counts, always pulled toward the defaults. Clearing the history starts it over.
 
 If there isn't enough to show, the feed gets shorter instead of breaking the channel rules.
 

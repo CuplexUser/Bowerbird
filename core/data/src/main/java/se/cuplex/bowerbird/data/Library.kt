@@ -8,7 +8,9 @@ import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.map
+import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.Semaphore
+import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.sync.withPermit
 import se.cuplex.bowerbird.model.Channel
 import se.cuplex.bowerbird.model.Impression
@@ -16,14 +18,27 @@ import se.cuplex.bowerbird.model.Reaction
 import se.cuplex.bowerbird.model.Video
 import se.cuplex.bowerbird.model.WatchEvent
 import se.cuplex.bowerbird.model.sourceOf
+import se.cuplex.bowerbird.recommend.Recommendation
+import se.cuplex.bowerbird.recommend.Shown
 import se.cuplex.bowerbird.recommend.UserState
+import se.cuplex.bowerbird.recommend.outcomes
+import se.cuplex.bowerbird.recommend.pickSeeds
 import se.cuplex.bowerbird.source.VideoSource
 import java.time.Duration
 import java.time.Instant
 
 /** Everything the app remembers. It is all stored on the phone. */
-class Library(context: Context, private val sources: Map<String, VideoSource>) {
+class Library(
+    context: Context,
+    private val sources: Map<String, VideoSource>,
+    /** Full details by video ID, as far as they can be looked up cheaply. */
+    private val lookUp: suspend (ids: List<String>) -> List<Video>,
+) {
     private val dao = BowerbirdDatabase.open(context.applicationContext).dao()
+    private val stored = context.getSharedPreferences("library", Context.MODE_PRIVATE)
+
+    /** Both feeds refresh at the same time, and the second one can use what the first got. */
+    private val refreshing = Mutex()
 
     val subscriptions: Flow<List<Channel>> =
         dao.subscriptions().map { rows -> rows.map(ChannelRow::toChannel) }
@@ -31,7 +46,10 @@ class Library(context: Context, private val sources: Map<String, VideoSource>) {
     /** All uploads from subscriptions, newest first, with no ranking. */
     fun subscriptionVideos(): Flow<List<Video>> =
         dao.subscriptionVideos(Instant.now().minus(Duration.ofDays(60)), 400)
-            .map { rows -> rows.map(VideoRow::toVideo) }
+            .map { rows ->
+                val now = Instant.now()
+                rows.map(VideoRow::toVideo).filter { it.publishedAt!! <= now } // Not planned ones.
+            }
 
     val history: Flow<List<WatchEvent>> = dao.events(HISTORY_LIMIT)
         .map { rows -> rows.map { it.toWatchEvent() } }
@@ -84,18 +102,72 @@ class Library(context: Context, private val sources: Map<String, VideoSource>) {
         watched.map { (video, at) -> EventRow(0, video.id, at, null, Reaction.NONE) },
     )
 
+    /** Likes from before the history was cleared stay away. */
     suspend fun importLikes(likes: List<Pair<Video, Instant>>) {
-        saveDetails(likes.map { it.first })
+        val cleared = Instant.ofEpochMilli(stored.getLong(CLEARED_AT, 0))
+        val wanted = likes.filter { (_, at) -> at > cleared }
+        saveDetails(wanted.map { it.first })
         dao.importEvents(
-            emptyList(), likes.map { (video, at) -> EventRow(0, video.id, at, null, Reaction.LIKED) },
+            emptyList(), wanted.map { (video, at) -> EventRow(0, video.id, at, null, Reaction.LIKED) },
         )
     }
 
-    /** IDs of watched YouTube videos with an unknown length and no tags, most recent first. */
-    suspend fun watchedWithoutDetails(): List<String> = dao.watchedWithoutDetails("yt:", 1_000)
-
-    suspend fun saveDetails(videos: List<Video>) =
+    private suspend fun saveDetails(videos: List<Video>) =
         dao.saveVideos(videos.map { it.toRow() }, datesAreExact = true)
+
+    /** Looks up topics and lengths, which say much more about a video than its title. */
+    suspend fun addDetails() {
+        val since = Instant.now().minus(DETAILS_AGE)
+        val ids = sources.keys.flatMap { dao.withoutDetails("$it:", since, 2_000) }
+        if (ids.isEmpty()) return
+        try {
+            saveDetails(lookUp(ids))
+        } catch (e: CancellationException) {
+            throw e
+        } catch (_: Exception) {
+            // The feeds also work without, and the next refresh tries again.
+        }
+    }
+
+    /**
+     * Finds videos from new channels, through what goes with videos the user enjoyed. Does
+     * nothing when that was done recently, unless there is little to show.
+     */
+    suspend fun discover() = refreshing.withLock {
+        val now = Instant.now()
+        val used = dao.seeds()
+        val subscribed = dao.subscriptions().first().map { it.id }.toSet()
+        val stock = candidates().count { it.channelId !in subscribed && !it.isShort }
+        val last = used.maxOfOrNull { it.at }
+        val pause = if (stock < FULL_STOCK) Duration.ofMinutes(20) else Duration.ofHours(5)
+        if (last != null && last > now.minus(pause)) return@withLock
+        val seeds = pickSeeds(
+            history.first(), used.map { it.videoId }.toSet(), now,
+            count = if (stock < FULL_STOCK) 16 else 6,
+        )
+        val limit = Semaphore(PARALLEL_REQUESTS / 2)
+        coroutineScope {
+            seeds.map { seed ->
+                async {
+                    limit.withPermit {
+                        try {
+                            val source = sources[sourceOf(seed.id)] ?: return@withPermit
+                            // One video can't take over the suggestions.
+                            val found = source.related(seed.id)
+                                .filter { it.channelId !in subscribed && !it.isShort }
+                                .take(PER_SEED).map { it.copy(foundThrough = seed.title) }
+                            saveDiscoveries(found)
+                            dao.saveSeeds(listOf(SeedRow(seed.id, now)))
+                        } catch (e: CancellationException) {
+                            throw e
+                        } catch (_: Exception) {
+                            // Another seed, or the next round, will do.
+                        }
+                    }
+                }
+            }.awaitAll()
+        }
+    }
 
     suspend fun saveVideos(videos: List<Video>) =
         dao.saveVideos(videos.map { it.toRow() }, datesAreExact = false)
@@ -106,7 +178,13 @@ class Library(context: Context, private val sources: Map<String, VideoSource>) {
     )
 
     /** Fetches new uploads for subscriptions that are due. Returns the channels that failed. */
-    suspend fun refreshSubscriptions(maxAge: Duration): List<Channel> = coroutineScope {
+    suspend fun refreshSubscriptions(maxAge: Duration): List<Channel> = refreshing.withLock {
+        val failed = fetchUploads(maxAge)
+        addDetails()
+        failed
+    }
+
+    private suspend fun fetchUploads(maxAge: Duration): List<Channel> = coroutineScope {
         val now = Instant.now()
         val limit = Semaphore(PARALLEL_REQUESTS)
         val active = dao.activeChannels(now.minus(Duration.ofDays(21))).toSet()
@@ -160,20 +238,36 @@ class Library(context: Context, private val sources: Map<String, VideoSource>) {
 
     suspend fun position(videoId: String): Long? = dao.position(videoId)
 
-    suspend fun addImpressions(videos: List<Video>) {
+    /**
+     * Remembers recommendations that were on screen. [learn] is false while the history is
+     * paused, because everything would look skipped.
+     */
+    suspend fun addImpressions(items: List<IndexedValue<Recommendation>>, learn: Boolean) {
         val now = Instant.now()
-        dao.addImpressions(videos.map { ImpressionRow(0, it.id, it.channelId, now) })
+        dao.addImpressions(
+            items.map { (position, item) ->
+                ImpressionRow(
+                    0, item.video.id, item.video.channelId, now, position,
+                    item.features.takeIf { learn },
+                )
+            },
+        )
     }
 
     suspend fun removeFromHistory(videoId: String) {
         dao.deleteEvents(videoId)
         dao.deletePosition(videoId)
+        dao.forgetOutcome(videoId)
+        dao.deleteDiscoveries(videoId)
     }
 
     suspend fun clearHistory() {
         dao.deleteAllEvents()
         dao.deleteAllImpressions()
         dao.deleteAllPositions()
+        dao.deleteAllSeeds()
+        dao.deleteAllDiscoveries()
+        stored.edit().putLong(CLEARED_AT, Instant.now().toEpochMilli()).apply()
     }
 
     /** Videos the feeds can choose from. */
@@ -183,16 +277,25 @@ class Library(context: Context, private val sources: Map<String, VideoSource>) {
             .map(VideoRow::toVideo)
     }
 
-    suspend fun userState(): UserState = UserState(
-        subscriptions = subscriptions.first().map { it.id }.toSet(),
-        blockedChannels = dao.blockedChannels().toSet(),
-        history = history.first(),
-        impressions = dao.impressions(Instant.now().minus(IMPRESSION_MEMORY))
-            .map { Impression(it.videoId, it.channelId, it.at) },
-    )
+    suspend fun userState(): UserState {
+        val now = Instant.now()
+        val history = history.first()
+        val impressions = dao.impressions(now.minus(IMPRESSION_MEMORY))
+        val shown = impressions.mapNotNull { row ->
+            row.features?.let { Shown(row.videoId, row.at, row.position ?: 0, it) }
+        }
+        return UserState(
+            subscriptions = subscriptions.first().map { it.id }.toSet(),
+            blockedChannels = dao.blockedChannels().toSet(),
+            history = history,
+            impressions = impressions.map { Impression(it.videoId, it.channelId, it.at) },
+            outcomes = outcomes(shown, history, now),
+        )
+    }
 
     suspend fun prune() {
         dao.pruneImpressions(Instant.now().minus(IMPRESSION_MEMORY))
+        dao.pruneSeeds(Instant.now().minus(Duration.ofDays(30)))
         dao.pruneVideos(Instant.now().minus(Duration.ofDays(60)))
     }
 
@@ -201,13 +304,19 @@ class Library(context: Context, private val sources: Map<String, VideoSource>) {
 
     private fun Video.toRow(discoveredAt: Instant? = null) = VideoRow(
         id, channelId, channelName, title, publishedAt, durationSeconds, tags, category,
-        viewCount, isLive, isShort, thumbnailUrl, Instant.now(), discoveredAt,
+        viewCount, isLive, isShort, thumbnailUrl, Instant.now(), discoveredAt, foundThrough,
     )
 
     private companion object {
         const val HISTORY_LIMIT = 3_000
         const val PARALLEL_REQUESTS = 8
         val QUIET_CHANNEL_AGE: Duration = Duration.ofHours(3)
+        const val CLEARED_AT = "clearedAt"
+        const val PER_SEED = 12
+
+        /** Enough videos from new channels to choose well from. */
+        const val FULL_STOCK = 150
+        val DETAILS_AGE: Duration = Duration.ofDays(14)
         val IMPRESSION_MEMORY: Duration = Duration.ofDays(30)
     }
 }

@@ -30,8 +30,8 @@ class BowerbirdApp : Application(), PlayerOwner {
         listOf(YouTubeSource(this)).associateBy { it.id }
     }
     val settings by lazy { Settings(this) }
-    val library by lazy { Library(this, sources) }
-    val account by lazy { AccountSync(this, library) }
+    val library: Library by lazy { Library(this, sources) { account.lookUp(it) } }
+    val account: AccountSync by lazy { AccountSync(this, library) }
     override val playerController by lazy {
         PlayerController(this, sources, WatchRecorder()) { onMobileData ->
             if (onMobileData) settings.mobileHeight.value else settings.wifiHeight.value
@@ -51,17 +51,21 @@ class BowerbirdApp : Application(), PlayerOwner {
     private inner class WatchRecorder : WatchListener {
         private var eventId: Long? = null
         private var starting: Job? = null
+        private var saving = true
 
         override suspend fun resumePosition(video: Video): Long? = library.position(video.id)
 
         override fun onOpened(opened: OpenedVideo) {
             eventId = null
+            saving = settings.saveHistory.value
+            if (!saving) return
             starting = scope.launch {
                 eventId = library.startWatching(opened.video)
                 // A single video can't take over the suggestions.
                 val subscribed = library.subscriptions.first().map { it.id }.toSet()
                 library.saveDiscoveries(
-                    opened.related.filter { it.channelId !in subscribed }.take(12),
+                    opened.related.filter { it.channelId !in subscribed && !it.isShort }
+                        .take(12).map { it.copy(foundThrough = opened.video.title) },
                 )
             }
         }
@@ -72,6 +76,7 @@ class BowerbirdApp : Application(), PlayerOwner {
             positionMs: Long,
             durationMs: Long?,
         ) {
+            if (!saving) return
             val started = starting
             scope.launch {
                 started?.join()

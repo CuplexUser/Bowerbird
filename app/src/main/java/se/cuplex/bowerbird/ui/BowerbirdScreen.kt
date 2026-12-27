@@ -103,8 +103,10 @@ internal fun BowerbirdScreen(
         subscriptions.orEmpty().map { it.id }.toSet()
     }
 
-    val forYou = viewModel(key = "forYou") { FeedViewModel(library, FeedKind.FOR_YOU) }
-    val newToYou = viewModel(key = "newToYou") { FeedViewModel(library, FeedKind.NEW_TO_YOU) }
+    val forYou = viewModel(key = "forYou") { FeedViewModel(library, FeedKind.FOR_YOU, app.settings) }
+    val newToYou = viewModel(key = "newToYou") {
+        FeedViewModel(library, FeedKind.NEW_TO_YOU, app.settings)
+    }
     val search = viewModel { SearchViewModel(app.sources.values.first(), library) }
     val history = viewModel { HistoryViewModel(library) }
     LaunchedEffect(subscriptions?.size) {
@@ -261,7 +263,7 @@ internal fun BowerbirdScreen(
                                 )
                             }
                             else -> TabContent(
-                                tab, forYou, newToYou, search, subscriptions, library,
+                                tab, forYou, newToYou, search, subscriptions, app,
                                 subscribedIds, setSubscribed, actions, padding, refreshing,
                                 onRefresh = {
                                     scope.launch {
@@ -325,7 +327,7 @@ private fun TabContent(
     newToYou: FeedViewModel,
     search: SearchViewModel,
     subscriptions: List<Channel>?,
-    library: se.cuplex.bowerbird.data.Library,
+    app: BowerbirdApp,
     subscribedIds: Set<String>,
     setSubscribed: (Channel, Boolean) -> Unit,
     actions: VideoActions,
@@ -342,9 +344,14 @@ private fun TabContent(
         newToYou, FeedKind.NEW_TO_YOU, actions, padding, onFindChannels, onConnect,
     )
     Tab.SUBSCRIPTIONS -> {
-        val videos by remember { library.subscriptionVideos() }.collectAsStateWithLifecycle(null)
+        val videos by remember { app.library.subscriptionVideos() }
+            .collectAsStateWithLifecycle(null)
+        val settings by app.settings.feed.collectAsStateWithLifecycle()
+        val shown = remember(videos, settings.hideShorts) {
+            videos?.filterNot { settings.hideShorts && it.isShort }
+        }
         SubscriptionsScreen(
-            subscriptions, videos, refreshing, onRefresh, actions, padding, onFindChannels,
+            subscriptions, shown, refreshing, onRefresh, actions, padding, onFindChannels,
             onConnect,
         )
     }

@@ -17,6 +17,8 @@ data class Video(
     val isLive: Boolean = false,
     val isShort: Boolean = false,
     val thumbnailUrl: String? = null,
+    /** Title of the video the user enjoyed that led to this one. */
+    val foundThrough: String? = null,
 )
 
 data class Channel(

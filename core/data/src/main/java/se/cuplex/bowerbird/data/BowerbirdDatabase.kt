@@ -1,6 +1,7 @@
 package se.cuplex.bowerbird.data
 
 import android.content.Context
+import androidx.room.AutoMigration
 import androidx.room.Dao
 import androidx.room.Database
 import androidx.room.Insert
@@ -18,9 +19,10 @@ import java.time.Instant
 @Database(
     entities = [
         VideoRow::class, ChannelRow::class, EventRow::class, ImpressionRow::class,
-        PositionRow::class,
+        PositionRow::class, SeedRow::class,
     ],
-    version = 1,
+    version = 2,
+    autoMigrations = [AutoMigration(from = 1, to = 2)],
 )
 @TypeConverters(Converters::class)
 internal abstract class BowerbirdDatabase : RoomDatabase() {
@@ -67,15 +69,48 @@ internal abstract class LibraryDao {
     )
     abstract suspend fun candidates(published: Instant, discovered: Instant): List<VideoRow>
 
+    // Seeds
+
+    @Query("SELECT * FROM seeds")
+    abstract suspend fun seeds(): List<SeedRow>
+
+    @Upsert
+    abstract suspend fun saveSeeds(seeds: List<SeedRow>)
+
+    @Query("DELETE FROM seeds WHERE at < :before")
+    abstract suspend fun pruneSeeds(before: Instant)
+
     @Insert(onConflict = OnConflictStrategy.IGNORE)
     protected abstract suspend fun addUnknownVideos(videos: List<VideoRow>)
 
+    /**
+     * Subscription and imported videos that were never looked up, and those without a length,
+     * which are live, planned, or were so the last time. The lookup goes through the user's
+     * account, so it must not include what was watched or suggested in this app.
+     */
     @Query(
-        """SELECT id FROM videos WHERE durationSeconds IS NULL AND tags = ''
-        AND id IN (SELECT videoId FROM events) AND id LIKE :prefix || '%'
-        ORDER BY updatedAt DESC LIMIT :limit""",
+        """SELECT id FROM videos WHERE (category IS NULL OR durationSeconds IS NULL)
+        AND id LIKE :prefix || '%' AND (
+            (publishedAt > :since
+                AND channelId IN (SELECT id FROM channels WHERE subscribedAt IS NOT NULL))
+            OR id IN (SELECT videoId FROM events
+                WHERE watchedSeconds IS NULL AND reaction = 'NONE'))
+        ORDER BY publishedAt DESC LIMIT :limit""",
     )
-    abstract suspend fun watchedWithoutDetails(prefix: String, limit: Int): List<String>
+    abstract suspend fun withoutDetails(prefix: String, since: Instant, limit: Int): List<String>
+
+    @Query("DELETE FROM seeds")
+    abstract suspend fun deleteAllSeeds()
+
+    /** Forgets which videos led to suggestions, and with that the suggestions themselves. */
+    @Query("UPDATE videos SET discoveredAt = NULL, foundThrough = NULL WHERE discoveredAt IS NOT NULL")
+    abstract suspend fun deleteAllDiscoveries()
+
+    @Query(
+        """UPDATE videos SET discoveredAt = NULL, foundThrough = NULL
+        WHERE foundThrough = (SELECT title FROM videos WHERE id = :videoId)""",
+    )
+    abstract suspend fun deleteDiscoveries(videoId: String)
 
     // Channels
 
@@ -181,6 +216,10 @@ internal abstract class LibraryDao {
     @Query("DELETE FROM impressions")
     abstract suspend fun deleteAllImpressions()
 
+    /** Keeps that a video was shown, but no longer learns from it. */
+    @Query("UPDATE impressions SET features = NULL WHERE videoId = :videoId")
+    abstract suspend fun forgetOutcome(videoId: String)
+
     // Positions
 
     @Upsert
@@ -228,5 +267,6 @@ internal fun merge(known: VideoRow?, new: VideoRow, datesAreExact: Boolean): Vid
         isShort = new.isShort || known.isShort,
         thumbnailUrl = new.thumbnailUrl ?: known.thumbnailUrl,
         discoveredAt = new.discoveredAt ?: known.discoveredAt,
+        foundThrough = new.foundThrough ?: known.foundThrough,
     )
 }
