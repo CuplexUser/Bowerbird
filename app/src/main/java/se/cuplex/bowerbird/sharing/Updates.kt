@@ -30,18 +30,14 @@ import java.time.Instant
 internal class Release(
     val versionCode: Int,
     val versionName: String,
-    val url: String,
     val sha256: String,
     val notes: String,
 ) {
     companion object {
         fun read(json: JSONObject) = Release(
-            json.getInt("versionCode"), json.getString("versionName"), json.getString("url"),
+            json.getInt("versionCode"), json.getString("versionName"),
             json.getString("sha256").lowercase(), json.optString("notes"),
-        ).also {
-            // The file has to come from the same place as the announcement.
-            if (!it.url.startsWith("${Updates.SITE}/")) throw IOException("Unexpected download address")
-        }
+        )
     }
 }
 
@@ -104,7 +100,7 @@ internal class Updates(private val context: Context) {
         val file = File(File(context.cacheDir, "updates").apply { mkdirs() }, "bowerbird.apk")
         return try {
             withContext(Dispatchers.IO) {
-                val hash = fetch(release.url, file)
+                val hash = fetch("$SITE/download/bowerbird.apk", file)
                 if (hash != release.sha256) throw IOException("The download is damaged.")
                 verify(file, release)
             }
@@ -195,7 +191,7 @@ internal class Updates(private val context: Context) {
     private fun ByteArray.hex() = joinToString("") { "%02x".format(it) }
 
     companion object {
-        const val SITE = "https://bowerbird-teal.vercel.app"
+        const val SITE = "https://bowerbird.cuplex.org"
         private const val TAG = "BowerbirdUpdates"
         private const val CHECKED_AT = "checkedAt"
 

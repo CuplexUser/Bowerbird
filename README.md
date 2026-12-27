@@ -158,9 +158,9 @@ secret. Git ignores that file. Everything else works without it.
    ./gradlew :app:assembleRelease
    ```
 
-The update check reads `release.json` from the website: `versionCode`, `versionName`, `url`,
-`sha256` and `notes`. It then downloads the file with the update key in the `Authorization` header.
-The address is in `Updates.kt`. If you build your own version, change it.
+The update check reads `release.json` from the website: `versionCode`, `versionName`, `sha256` and
+`notes`. It then downloads `/download/bowerbird.apk` with the update key in the `Authorization`
+header. The address of the website is in `Updates.kt`. If you build your own version, change it.
 
 Keep a backup of the key and its password. Without them you can't update an installed app.
 
