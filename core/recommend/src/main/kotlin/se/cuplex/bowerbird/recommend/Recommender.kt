@@ -275,12 +275,5 @@ class Recommender(
         private const val BARELY_WATCHED = 1
         private const val UNKNOWN_FRESHNESS = 0.1
         private val MUTE_TIME: Duration = Duration.ofDays(30)
-
-        /** The part of an imported history used to start the profile. */
-        fun seedHistory(
-            imported: List<WatchEvent>,
-            now: Instant,
-            window: Duration = Duration.ofDays(30),
-        ): List<WatchEvent> = imported.filter { it.at <= now && it.at >= now.minus(window) }
     }
 }

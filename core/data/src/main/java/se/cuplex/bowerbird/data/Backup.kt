@@ -77,7 +77,7 @@ internal class Backup(
         /** Throws a JSONException if anything that matters is missing. */
         fun read(saved: JSONObject): Backup {
             val now = Instant.now()
-            // Backups from before version 0.2.2 have none.
+            // Backups from before version 0.3.0 have none.
             val playlists = if (saved.has("playlists")) saved.rows("playlists") { this } else emptyList()
             return Backup(
                 saved.rows("channels") {

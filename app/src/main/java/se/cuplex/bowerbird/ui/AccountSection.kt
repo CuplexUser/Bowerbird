@@ -19,29 +19,20 @@ import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
-import androidx.compose.runtime.mutableStateOf
-import androidx.compose.runtime.saveable.rememberSaveable
-import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import kotlinx.coroutines.launch
 import se.cuplex.bowerbird.BowerbirdApp
-import se.cuplex.bowerbird.account.Permission
 
 @Composable
 internal fun AccountSection(app: BowerbirdApp, onRumblePage: () -> Unit) = Column {
     val account = app.account
     val state by account.state.collectAsStateWithLifecycle()
-    // Survives when Android closes the app behind Google's screen.
-    var asking by rememberSaveable { mutableStateOf<Permission?>(null) }
     val consent = rememberLauncherForActivityResult(
         ActivityResultContracts.StartIntentSenderForResult(),
-    ) { answer ->
-        asking?.let { app.scope.launch { account.continueWith(it, answer.data) } }
-        asking = null
-    }
+    ) { answer -> app.scope.launch { account.continueWith(answer.data) } }
     val files = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) { uri ->
         if (uri != null) app.scope.launch { account.importFile(uri) }
     }
@@ -51,10 +42,9 @@ internal fun AccountSection(app: BowerbirdApp, onRumblePage: () -> Unit) = Colum
         val session = Bundle().apply { putBinder("android.support.customtabs.extra.SESSION", null) }
         context.startActivity(Intent(Intent.ACTION_VIEW, page).putExtras(session))
     }
-    fun start(permission: Permission) {
+    fun start() {
         app.scope.launch {
-            account.start(permission, openPage)?.let {
-                asking = permission
+            account.start(openPage)?.let {
                 consent.launch(IntentSenderRequest.Builder(it.intentSender).build())
             }
         }
@@ -66,11 +56,10 @@ internal fun AccountSection(app: BowerbirdApp, onRumblePage: () -> Unit) = Colum
             "Connected${state.channelName?.let { " to the channel $it" }.orEmpty()}. Your subscriptions and likes are copied here once a day" +
                 state.syncedAt?.let { ", last ${formatAge(it)}." }.orEmpty().ifEmpty { "." } +
                 " Bowerbird only changes something at YouTube when you write in a live chat." +
-                "\n\nWrong channel? " +
                 if (account.canChooseChannel) {
-                    "Disconnect, then connect again to choose another one."
+                    "\n\nWrong channel? Disconnect, then connect again to choose another one."
                 } else {
-                    "Import a file from Google Takeout below instead."
+                    ""
                 },
         )
     } else {
@@ -82,14 +71,14 @@ internal fun AccountSection(app: BowerbirdApp, onRumblePage: () -> Unit) = Colum
     Problem(state.syncProblem)
     Buttons {
         if (state.connected) {
-            FilledTonalButton({ start(Permission.YOUTUBE) }, enabled = !state.syncing) {
+            FilledTonalButton(::start, enabled = !state.syncing) {
                 Text("Sync now")
             }
             TextButton({ app.scope.launch { account.disconnect() } }, enabled = !state.syncing) {
                 Text("Disconnect")
             }
         } else {
-            Button({ start(Permission.YOUTUBE) }, enabled = !state.syncing) {
+            Button(::start, enabled = !state.syncing) {
                 Text("Connect YouTube")
             }
         }
@@ -98,11 +87,8 @@ internal fun AccountSection(app: BowerbirdApp, onRumblePage: () -> Unit) = Colum
 
     RumbleAccountSection(app, onRumblePage)
 
-    Heading("Import from a file")
-    Explanation(
-        "Adds subscriptions from Google Takeout, NewPipe and PipePipe. From Takeout, it also " +
-            "adds what you watched in the last 30 days, if you choose JSON as the format.",
-    )
+    Heading("NewPipe and PipePipe")
+    Explanation("Adds your YouTube subscriptions from a file that you exported in one of these apps.")
     state.fileResult?.let { Text(it, Modifier.padding(top = 12.dp)) }
     Buttons {
         FilledTonalButton({ files.launch(arrayOf("*/*")) }, enabled = !state.readingFile) {

@@ -15,11 +15,8 @@ import java.io.IOException
 import kotlin.coroutines.resume
 import kotlin.coroutines.resumeWithException
 
-/** Google doesn't allow asking for these two together. */
-enum class Permission(internal val scope: String) {
-    YOUTUBE("https://www.googleapis.com/auth/youtube.force-ssl"),
-    HISTORY("https://www.googleapis.com/auth/dataportability.myactivity.youtube"),
-}
+/** Covers reading the account and writing in live chats. */
+internal const val YOUTUBE_SCOPE = "https://www.googleapis.com/auth/youtube.force-ssl"
 
 sealed interface Access {
     class Granted(val token: String) : Access
@@ -37,9 +34,9 @@ class GoogleAccess(context: Context) {
     private val client = Identity.getAuthorizationClient(context)
 
     /** With [chooseAccount], Google always shows its screen, starting with the accounts. */
-    suspend fun ask(permission: Permission, chooseAccount: Boolean = false): Access {
+    suspend fun ask(chooseAccount: Boolean = false): Access {
         val request = AuthorizationRequest.builder()
-            .setRequestedScopes(listOf(Scope(permission.scope)))
+            .setRequestedScopes(listOf(Scope(YOUTUBE_SCOPE)))
             .setOptOutIncludingGrantedScopes(true)
             .apply { if (chooseAccount) setPrompt(Prompt.SELECT_ACCOUNT) }
             .build()
@@ -47,12 +44,12 @@ class GoogleAccess(context: Context) {
         result.pendingIntent?.takeIf { result.hasResolution() }?.let {
             return Access.NeedsConsent(it)
         }
-        return Access.Granted(result.tokenFor(permission))
+        return Access.Granted(result.token())
     }
 
     /** Reads the answer from Google's screen, and throws if the user declined. */
-    fun readAnswer(permission: Permission, answer: Intent?) {
-        client.getAuthorizationResultFromIntent(answer).tokenFor(permission)
+    fun readAnswer(answer: Intent?) {
+        client.getAuthorizationResultFromIntent(answer).token()
     }
 
     /** Call this when Google no longer accepts [token]. */
@@ -61,8 +58,8 @@ class GoogleAccess(context: Context) {
     }
 
     /** People can untick a permission and still continue. */
-    private fun AuthorizationResult.tokenFor(permission: Permission): String =
-        accessToken?.takeIf { permission.scope in grantedScopes } ?: throw PermissionNotGiven()
+    private fun AuthorizationResult.token(): String =
+        accessToken?.takeIf { YOUTUBE_SCOPE in grantedScopes } ?: throw PermissionNotGiven()
 }
 
 private suspend fun <T> Task<T>.await(): T = suspendCancellableCoroutine { waiting ->

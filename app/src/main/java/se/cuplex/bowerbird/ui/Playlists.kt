@@ -1,5 +1,7 @@
 package se.cuplex.bowerbird.ui
 
+import androidx.activity.compose.BackHandler
+import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -18,6 +20,7 @@ import androidx.compose.foundation.lazy.grid.GridItemSpan
 import androidx.compose.foundation.lazy.grid.LazyVerticalGrid
 import androidx.compose.foundation.lazy.grid.items
 import androidx.compose.foundation.lazy.grid.itemsIndexed
+import androidx.compose.foundation.lazy.grid.rememberLazyGridState
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.selection.toggleable
 import androidx.compose.foundation.text.KeyboardOptions
@@ -44,6 +47,7 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
@@ -158,71 +162,127 @@ internal fun PlaylistScreen(
     val videos by remember(id) { app.library.playlistVideos(id) }.collectAsStateWithLifecycle(null)
     var renaming by rememberSaveable { mutableStateOf(false) }
     var deleting by rememberSaveable { mutableStateOf(false) }
-    val list = videos ?: return
-    LazyVerticalGrid(
-        GridCells.Adaptive(380.dp), Modifier.fillMaxSize().padding(padding),
-        contentPadding = PaddingValues(bottom = 16.dp),
-    ) {
-        item(span = { GridItemSpan(maxLineSpan) }) {
+    var sorting by rememberSaveable { mutableStateOf(false) }
+    // The order while the user drags, until the library has it too.
+    var moved by remember(id) { mutableStateOf<List<Video>?>(null) }
+    val grid = rememberLazyGridState()
+    val saved = videos ?: return
+    val list = moved ?: saved
+    val current by rememberUpdatedState(list)
+    fun move(from: Int, to: Int) {
+        if (from !in current.indices || to !in current.indices) return
+        moved = current.toMutableList().apply { add(to, removeAt(from)) }
+    }
+    val reordering = remember(grid, id) {
+        Reordering(grid) { from, to ->
+            move(current.indexOfFirst { it.id == from }, current.indexOfFirst { it.id == to })
+        }
+    }
+    fun save() {
+        val ids = moved?.map { it.id } ?: return
+        app.scope.launch { app.library.orderPlaylist(id, ids) }
+    }
+    LaunchedEffect(saved) { if (reordering.dragged == null) moved = null }
+    ScrollWhileDragging(reordering)
+    BackHandler(sorting) { sorting = false }
+    Column(Modifier.fillMaxSize().padding(padding)) {
+        if (sorting) {
             Row(
-                Modifier.padding(start = 16.dp, end = 4.dp, bottom = 8.dp),
+                Modifier.padding(horizontal = 16.dp).padding(bottom = 8.dp),
                 verticalAlignment = Alignment.CenterVertically,
             ) {
-                Button({ actions.playAll(name, list, 0) }, enabled = list.isNotEmpty()) {
-                    Icon(painterResource(R.drawable.ic_play), null, Modifier.size(18.dp))
-                    Text("Play", Modifier.padding(start = 8.dp))
-                }
-                FilledTonalButton(
-                    { actions.playAll(name, list.shuffled(), 0) },
-                    Modifier.padding(horizontal = 8.dp), enabled = list.size > 1,
-                ) {
-                    Icon(painterResource(R.drawable.ic_shuffle), null, Modifier.size(18.dp))
-                    Text("Shuffle", Modifier.padding(start = 8.dp))
-                }
-                Text(
-                    videoCount(list.size), Modifier.weight(1f), maxLines = 1,
-                    style = MaterialTheme.typography.bodyMedium,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant,
-                )
-                Box {
-                    var open by remember { mutableStateOf(false) }
-                    IconButton({ open = true }) {
-                        Icon(painterResource(R.drawable.ic_more), "More for this playlist")
-                    }
-                    DropdownMenu(open, { open = false }) {
-                        DropdownMenuItem({ Text("Rename") }, {
-                            open = false
-                            renaming = true
-                        })
-                        DropdownMenuItem({ Text("Delete") }, {
-                            open = false
-                            deleting = true
-                        })
-                    }
-                }
-            }
-            if (list.isEmpty()) {
-                Text(
-                    "Nothing here yet. Tap Save on any video to add it.",
-                    Modifier.padding(top = 72.dp).padding(horizontal = 16.dp),
-                )
+                Text("Drag the videos into the order you want.", Modifier.weight(1f))
+                Button({ sorting = false }, Modifier.padding(start = 16.dp)) { Text("Done") }
             }
         }
-        itemsIndexed(list, key = { _, it -> it.id }) { index, video ->
-            VideoRow(
-                video, onClick = { actions.playAll(name, list, index) },
-                onMenu = {
-                    actions.menu(
-                        MenuTarget(
-                            video,
-                            onRemoveFromPlaylist = {
-                                app.scope.launch { app.library.setInPlaylist(id, video, false) }
-                            },
-                        ),
+        LazyVerticalGrid(
+            GridCells.Adaptive(380.dp), Modifier.fillMaxSize(), grid,
+            contentPadding = PaddingValues(bottom = 16.dp),
+        ) {
+            if (!sorting) item(span = { GridItemSpan(maxLineSpan) }) {
+                Row(
+                    Modifier.padding(start = 16.dp, end = 4.dp, bottom = 8.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
+                    Button({ actions.playAll(name, list, 0) }, enabled = list.isNotEmpty()) {
+                        Icon(painterResource(R.drawable.ic_play), null, Modifier.size(18.dp))
+                        Text("Play", Modifier.padding(start = 8.dp))
+                    }
+                    FilledTonalButton(
+                        { actions.playAll(name, list.shuffled(), 0) },
+                        Modifier.padding(horizontal = 8.dp), enabled = list.size > 1,
+                    ) {
+                        Icon(painterResource(R.drawable.ic_shuffle), null, Modifier.size(18.dp))
+                        Text("Shuffle", Modifier.padding(start = 8.dp))
+                    }
+                    Text(
+                        videoCount(list.size), Modifier.weight(1f), maxLines = 1,
+                        style = MaterialTheme.typography.bodyMedium,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
                     )
-                },
-                modifier = Modifier.animateItem(), progress = actions.progress(video),
-            )
+                    Box {
+                        var open by remember { mutableStateOf(false) }
+                        IconButton({ open = true }) {
+                            Icon(painterResource(R.drawable.ic_more), "More for this playlist")
+                        }
+                        DropdownMenu(open, { open = false }) {
+                            DropdownMenuItem({ Text("Rename") }, {
+                                open = false
+                                renaming = true
+                            })
+                            if (list.size > 1) {
+                                DropdownMenuItem({ Text("Change order") }, {
+                                    open = false
+                                    sorting = true
+                                })
+                            }
+                            DropdownMenuItem({ Text("Delete") }, {
+                                open = false
+                                deleting = true
+                            })
+                        }
+                    }
+                }
+                if (list.isEmpty()) {
+                    Text(
+                        "Nothing here yet. Tap Save on any video to add it.",
+                        Modifier.padding(top = 72.dp).padding(horizontal = 16.dp),
+                    )
+                }
+            }
+            itemsIndexed(list, key = { _, it -> it.id }) { index, video ->
+                VideoRow(
+                    video, onClick = { actions.playAll(name, list, index) },
+                    onMenu = {
+                        actions.menu(
+                            MenuTarget(
+                                video,
+                                onRemoveFromPlaylist = {
+                                    app.scope.launch { app.library.setInPlaylist(id, video, false) }
+                                },
+                            ),
+                        )
+                    },
+                    modifier = if (reordering.dragged == video.id) {
+                        Modifier.dragged(reordering).background(MaterialTheme.colorScheme.surface)
+                    } else {
+                        Modifier.animateItem()
+                    },
+                    progress = actions.progress(video),
+                    handle = if (!sorting) null else {
+                        {
+                            DragHandle(
+                                video.id, reordering,
+                                onStep = {
+                                    move(index, index + it)
+                                    save()
+                                },
+                                onDropped = ::save,
+                            )
+                        }
+                    },
+                )
+            }
         }
     }
     if (renaming) {

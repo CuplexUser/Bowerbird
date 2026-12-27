@@ -119,19 +119,13 @@ class Library(
 
     suspend fun subscriptionCount(): Int = dao.subscriptionCount()
 
-    /** Adds videos watched elsewhere. How long they were watched is not known. */
-    suspend fun importWatched(watched: List<Pair<Video, Instant>>) = dao.importEvents(
-        watched.map { (video) -> video.toRow() }.distinctBy { it.id },
-        watched.map { (video, at) -> EventRow(0, video.id, at, null, Reaction.NONE) },
-    )
-
     /** Likes from before the history was cleared stay away. */
     suspend fun importLikes(likes: List<Pair<Video, Instant>>) {
         val cleared = Instant.ofEpochMilli(stored.getLong(CLEARED_AT, 0))
         val wanted = likes.filter { (_, at) -> at > cleared }
         saveDetails(wanted.map { it.first })
-        dao.importEvents(
-            emptyList(), wanted.map { (video, at) -> EventRow(0, video.id, at, null, Reaction.LIKED) },
+        dao.importLikes(
+            wanted.map { (video, at) -> EventRow(0, video.id, at, null, Reaction.LIKED) },
         )
     }
 
@@ -302,6 +296,9 @@ class Library(
         saveVideos(listOf(video))
         dao.addToPlaylist(id, listOf(video.id))
     }
+
+    /** Puts the videos of a playlist in the order of [videoIds]. */
+    suspend fun orderPlaylist(id: Long, videoIds: List<String>) = dao.orderPlaylist(id, videoIds)
 
     /** Playlists that were imported before only get what is new. Returns how many are new. */
     suspend fun importPlaylists(playlists: List<ForeignPlaylist>): Int {

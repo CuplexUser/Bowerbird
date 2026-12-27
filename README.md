@@ -31,8 +31,9 @@ history on your phone. It is named after the bird that collects things it likes.
   Rumble, where the sound comes with the smallest picture there is.
 - **Background playback**, in a small window over other apps or with only the sound, and a
   mini-player.
-- **Playlists** with videos from both sites, which play on by themselves. You can import yours from
-  YouTube, except Watch later, which YouTube doesn't let apps read.
+- **Playlists** with videos from both sites, which play on by themselves. Drag the videos into the
+  order you want. You can import your playlists from YouTube, except Watch later, which YouTube
+  doesn't let apps read.
 - **Why am I seeing this?** shows the real numbers behind every recommendation.
 - Settings for how much of For you comes from new channels, for hiding Shorts, and for pausing
   the watch history.
@@ -40,7 +41,7 @@ history on your phone. It is named after the bird that collects things it likes.
 - Light, dark and nearly black themes, also in the colors of your wallpaper.
 - Opens YouTube and Rumble links that you tap or share.
 - **Connect YouTube** to copy your subscriptions and likes once a day, from the channel you
-  choose. Or import subscriptions from Google Takeout, NewPipe or PipePipe.
+  choose. Or import subscriptions from a file that NewPipe or PipePipe exported.
 - **Sign in to Rumble** on Rumble's own page to copy the channels you follow.
 - **Backup** of subscriptions, playlists, history and settings to a file, without any sign-ins.
 - **Update check** that only installs files signed with the same key as the app you have.
@@ -51,18 +52,17 @@ Subscribing in the app doesn't change your account, and videos are played withou
 ## Status
 
 The YouTube feeds, playback, listening, playlists with their import, the themes and account sync
-were tested on a Galaxy S22+ with Android 16 on December 27, 2026. Live, Rumble, backup, the error screen and the update check were
-tested on an emulator with Android 14 on the same day.
+were tested on a Galaxy S22+ with Android 16 on December 27, 2026, and so was reading YouTube's
+live chat. Rumble, backup, reordering playlists, the NewPipe import, the error screen and the
+update check were tested on an emulator with Android 14 on the same day.
 
 Not tried in the app yet:
 
 - Sending chat messages, on either site
 - Signing in to Rumble and copying the channels you follow. Reading that list is based on how
   Rumble's other lists look
-- YouTube's live chat with its new look, and its recorded chats. Reading both works in tests on a
-  computer
+- YouTube's recorded chats. Reading them works in tests on a computer
 - Jumping to a time from a comment
-- Importing from a file on a phone
 - Long-term use
 
 ## How it works

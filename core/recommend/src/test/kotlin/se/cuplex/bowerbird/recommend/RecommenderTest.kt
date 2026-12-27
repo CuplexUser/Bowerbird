@@ -271,17 +271,6 @@ class RecommenderTest {
     }
 
     @Test
-    fun `seeding uses the last 30 days only`() {
-        val imported = listOf(5, 29, 31, 400).map {
-            WatchEvent(video("i-$it", "c"), hoursAgo(it * 24))
-        }
-        assertEquals(
-            listOf("i-5", "i-29"),
-            Recommender.seedHistory(imported, now).map { it.video.id },
-        )
-    }
-
-    @Test
     fun `learning moves weights toward behavior without running away`() {
         fun features(freshness: Double, popularity: Double) = Feature.entries.associateWith {
             when (it) {

@@ -61,7 +61,7 @@ class BrowserSignIn(context: Context) {
         waiting = server
         val redirect = "http://127.0.0.1:${server.localPort}"
         val code = try {
-            open(Uri.parse(google.signInPage(Permission.YOUTUBE.scope, redirect, state, verifier)))
+            open(Uri.parse(google.signInPage(YOUTUBE_SCOPE, redirect, state, verifier)))
             runInterruptible(Dispatchers.IO) { waitForCode(server, state) }
         } catch (_: SocketTimeoutException) {
             throw IOException("The sign-in took too long. Please try again.")

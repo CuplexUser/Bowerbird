@@ -192,15 +192,10 @@ internal abstract class LibraryDao {
 
     /** Adds what is not there yet, so importing the same thing twice changes nothing. */
     @Transaction
-    open suspend fun importEvents(videos: List<VideoRow>, events: List<EventRow>) {
-        videos.chunked(500).forEach { addUnknownVideos(it) }
-        val known = allEvents().map { it.key() }.toHashSet()
-        addEvents(events.filter { it.key() !in known })
+    open suspend fun importLikes(likes: List<EventRow>) {
+        val known = allEvents().filter { it.reaction == Reaction.LIKED }.map { it.videoId }.toHashSet()
+        addEvents(likes.filter { it.videoId !in known })
     }
-
-    private fun EventRow.key() =
-        // A video can be watched often, but it is either liked or not.
-        Triple(videoId, reaction, at.takeIf { reaction == Reaction.NONE })
 
     @Query("SELECT * FROM events")
     abstract suspend fun allEvents(): List<EventRow>
@@ -300,6 +295,14 @@ internal abstract class LibraryDao {
             videoIds.mapIndexed { index, videoId -> PlaylistItemRow(id, videoId, start + index) },
         )
     }
+
+    /** Videos that were added in the meantime stay at the end. */
+    @Transaction
+    open suspend fun orderPlaylist(id: Long, videoIds: List<String>) =
+        videoIds.forEachIndexed { index, videoId -> setPosition(id, videoId, index) }
+
+    @Query("UPDATE playlist_items SET position = :position WHERE playlistId = :id AND videoId = :videoId")
+    protected abstract suspend fun setPosition(id: Long, videoId: String, position: Int)
 
     /** Returns how many playlists are new here. */
     @Transaction

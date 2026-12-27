@@ -154,9 +154,12 @@ internal fun VideoRow(
     onMenu: () -> Unit,
     modifier: Modifier = Modifier,
     progress: Float? = null,
+    /** Takes the place of the menu button. The row can't be tapped then. */
+    handle: (@Composable () -> Unit)? = null,
 ) {
     Row(
-        modifier.fillMaxWidth().clickable(onClickLabel = "Play", onClick = onClick)
+        modifier.fillMaxWidth()
+            .clickable(handle == null, onClickLabel = "Play", onClick = onClick)
             .padding(start = 16.dp, end = 4.dp, top = 8.dp, bottom = 8.dp),
     ) {
         Thumbnail(video, Modifier.width(152.dp), progress = progress)
@@ -169,7 +172,7 @@ internal fun VideoRow(
             Spacer(Modifier.height(2.dp))
             VideoFacts(video)
         }
-        MenuButton(onMenu)
+        if (handle != null) handle() else MenuButton(onMenu)
     }
 }
 
