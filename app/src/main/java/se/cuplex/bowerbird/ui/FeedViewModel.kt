@@ -9,6 +9,7 @@ import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.collectLatest
 import kotlinx.coroutines.flow.drop
+import kotlinx.coroutines.flow.merge
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
@@ -47,7 +48,7 @@ internal class FeedViewModel(
     init {
         load(maxAge = Duration.ofMinutes(30))
         viewModelScope.launch {
-            settings.feed.drop(1).collectLatest {
+            merge(settings.feed.drop(1), library.historyCleared).collectLatest {
                 delay(300) // Until the slider comes to rest.
                 job?.join()
                 show(rank())

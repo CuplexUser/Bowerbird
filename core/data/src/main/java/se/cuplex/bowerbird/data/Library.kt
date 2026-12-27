@@ -6,6 +6,9 @@ import kotlinx.coroutines.async
 import kotlinx.coroutines.awaitAll
 import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.flow.Flow
+import kotlinx.coroutines.flow.MutableSharedFlow
+import kotlinx.coroutines.flow.SharedFlow
+import kotlinx.coroutines.flow.asSharedFlow
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.sync.Mutex
@@ -261,6 +264,11 @@ class Library(
         dao.deleteDiscoveries(videoId)
     }
 
+    private val _historyCleared = MutableSharedFlow<Unit>()
+
+    /** Tells the feeds that what they show is based on history that is gone. */
+    val historyCleared: SharedFlow<Unit> = _historyCleared.asSharedFlow()
+
     suspend fun clearHistory() {
         dao.deleteAllEvents()
         dao.deleteAllImpressions()
@@ -268,6 +276,7 @@ class Library(
         dao.deleteAllSeeds()
         dao.deleteAllDiscoveries()
         stored.edit().putLong(CLEARED_AT, Instant.now().toEpochMilli()).apply()
+        _historyCleared.emit(Unit)
     }
 
     /** Videos the feeds can choose from. */

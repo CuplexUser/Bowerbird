@@ -60,6 +60,7 @@ class PlayerController(
     private var controller: ListenableFuture<MediaController>? = null
     private var loading: Job? = null
     private var attempt = 0
+    private var refreshed = false
     private var watchedMsAtLoad = 0L
     private var watchedMs = 0L
 
@@ -105,12 +106,14 @@ class PlayerController(
         report()
         watchedMs = 0
         attempt = 0
+        refreshed = false
         load(video, startMs = null)
     }
 
     fun retry() {
         val video = _state.value?.video ?: return
         attempt = 0
+        refreshed = false
         load(video, player.currentPosition.takeIf { it > 0 })
     }
 
@@ -193,8 +196,18 @@ class PlayerController(
         } else if (error.errorCode == PlaybackException.ERROR_CODE_IO_NETWORK_CONNECTION_FAILED) {
             fail(error)
         } else {
-            // A method that worked for a while is worth another try. One that failed at once isn't.
-            if (watchedMs - watchedMsAtLoad > WORKED_FOR_MS) attempt = 0 else attempt++
+            val refused = error.errorCode == PlaybackException.ERROR_CODE_IO_BAD_HTTP_STATUS
+            if (watchedMs - watchedMsAtLoad > WORKED_FOR_MS) {
+                // A method that worked for a while is worth another try.
+                attempt = 0
+                refreshed = false
+            } else if (refused && !refreshed) {
+                // YouTube now and then refuses addresses it just gave out. New ones mostly work.
+                refreshed = true
+            } else {
+                attempt++
+                refreshed = false
+            }
             load(current.video, player.currentPosition)
         }
     }
