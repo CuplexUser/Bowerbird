@@ -29,6 +29,7 @@ import se.cuplex.bowerbird.data.Library
 import se.cuplex.bowerbird.model.Channel
 import se.cuplex.bowerbird.model.Reaction
 import se.cuplex.bowerbird.model.Video
+import se.cuplex.bowerbird.rumble.RumbleCheckException
 import se.cuplex.bowerbird.source.Paged
 import se.cuplex.bowerbird.source.SearchResult
 import se.cuplex.bowerbird.source.VideoSource
@@ -142,12 +143,18 @@ internal data class SearchState(
     val results: List<SearchResult>? = null,
     val loading: Boolean = false,
     val error: String? = null,
+    /** Whether the user can solve the error on the site's own page. */
+    val needsCheck: Boolean = false,
 )
 
 internal class SearchViewModel(
-    private val source: VideoSource,
+    first: VideoSource,
     private val library: Library,
 ) : ViewModel() {
+    private val _source = MutableStateFlow(first)
+
+    /** The site that is searched. */
+    val source = _source.asStateFlow()
     private val _state = MutableStateFlow(SearchState())
     val state = _state.asStateFlow()
     private var next: (suspend () -> Paged<SearchResult>)? = null
@@ -160,7 +167,7 @@ internal class SearchViewModel(
         suggestJob = viewModelScope.launch {
             kotlinx.coroutines.delay(250)
             val found = try {
-                if (text.isBlank()) emptyList() else source.suggestions(text)
+                if (text.isBlank()) emptyList() else source.value.suggestions(text)
             } catch (e: CancellationException) {
                 throw e
             } catch (_: Exception) {
@@ -176,7 +183,16 @@ internal class SearchViewModel(
         searchJob?.cancel()
         next = null
         _state.value = SearchState(query = text, results = emptyList())
-        load { source.search(text) }
+        val site = source.value
+        load { site.search(text) }
+    }
+
+    fun choose(source: VideoSource) {
+        if (source.id == _source.value.id) return
+        _source.value = source
+        val hadResults = _state.value.results != null
+        _state.update { it.copy(suggestions = emptyList()) }
+        if (hadResults) search(_state.value.query)
     }
 
     fun loadMore() {
@@ -186,7 +202,7 @@ internal class SearchViewModel(
 
     private fun load(block: suspend () -> Paged<SearchResult>) {
         searchJob = viewModelScope.launch {
-            _state.update { it.copy(loading = true, error = null) }
+            _state.update { it.copy(loading = true, error = null, needsCheck = false) }
             try {
                 val page = block()
                 next = page.more
@@ -200,7 +216,9 @@ internal class SearchViewModel(
                 throw e
             } catch (e: Exception) {
                 next = null
-                _state.update { it.copy(error = errorText(e)) }
+                _state.update {
+                    it.copy(error = errorText(e), needsCheck = e is RumbleCheckException)
+                }
             }
             _state.update { it.copy(loading = false) }
         }

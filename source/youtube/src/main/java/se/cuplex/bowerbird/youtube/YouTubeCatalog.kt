@@ -107,6 +107,14 @@ internal class YouTubeCatalog {
         return collector.items.mapNotNull { video(it) }
     }
 
+    /** YouTube's own page of live streams. It has no further pages. */
+    fun liveNow(): Paged<Video> {
+        val kiosk = youtube.kioskList.getExtractorById("Recommended Lives", null)
+        kiosk.fetchPage()
+        val videos = kiosk.initialPage.items.mapNotNull { video(it) }.filter { it.isLive }
+        return Paged(videos.distinctBy { it.id }.sortedByDescending { it.viewCount ?: 0 }, null)
+    }
+
     fun video(item: InfoItem, owner: Channel? = null): Video? {
         if (item !is StreamInfoItem) return null
         val videoId = videoIdFrom(item.url) ?: return null

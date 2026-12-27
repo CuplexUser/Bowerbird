@@ -41,6 +41,12 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
+import se.cuplex.bowerbird.Settings
+import kotlinx.coroutines.delay
+import java.util.concurrent.atomic.AtomicLong
+import androidx.compose.runtime.saveable.rememberSaveable
+import androidx.compose.runtime.produceState
+import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.mutableStateListOf
 import androidx.compose.runtime.mutableStateOf
@@ -87,6 +93,13 @@ internal class PlayerActions(
     val share: (Video) -> Unit,
 )
 
+/** What the chat next to a stream needs. */
+internal class PlayerChat(
+    val model: ChatViewModel,
+    val settings: Settings,
+    val writer: ChatWriter,
+)
+
 @Composable
 internal fun PlayerScreen(
     controller: PlayerController,
@@ -99,6 +112,7 @@ internal fun PlayerScreen(
     showControls: Boolean,
     player: PlayerActions,
     videos: VideoActions,
+    chat: PlayerChat,
 ) {
     val scope = rememberCoroutineScope()
     val offset = remember { Animatable(0f) }
@@ -129,7 +143,7 @@ internal fun PlayerScreen(
         Surface(Modifier.fillMaxSize().graphicsLayer { translationY = offset.value }) {
             PlayerContent(
                 controller, now, source, subscribed, liked, videoOnly, showControls, player,
-                videos, onVideoBottom = { videoBottom = it },
+                videos, chat, onVideoBottom = { videoBottom = it },
             )
         }
     }
@@ -146,6 +160,7 @@ private fun PlayerContent(
     showControls: Boolean,
     player: PlayerActions,
     videos: VideoActions,
+    chat: PlayerChat,
     onVideoBottom: (Float) -> Unit,
 ) {
     // The video keeps its place in the tree, so it doesn't restart when the layout changes.
@@ -175,7 +190,7 @@ private fun PlayerContent(
                 }
             }
         }
-        if (!videoOnly) Details(now, source, subscribed, liked, player, videos)
+        if (!videoOnly) Details(controller, now, source, subscribed, liked, player, videos, chat)
     }
 }
 
@@ -235,29 +250,68 @@ private fun PlaybackError(text: String, onRetry: () -> Unit) = Column(
 @kotlin.OptIn(androidx.compose.material3.ExperimentalMaterial3Api::class)
 @Composable
 private fun Details(
+    controller: PlayerController,
     now: NowPlaying,
     source: VideoSource,
     subscribed: Boolean,
     liked: Boolean,
     player: PlayerActions,
     videos: VideoActions,
+    chat: PlayerChat,
 ) {
-    val opened = now.opened
-    if (now.video.isLive && opened != null) {
-        var tab by remember(now.video.id) { mutableStateOf(0) }
-        Column(Modifier.fillMaxSize()) {
-            PrimaryTabRow(tab) {
-                Tab(tab == 0, { tab = 0 }, text = { Text("Live chat") })
-                Tab(tab == 1, { tab = 1 }, text = { Text("About") })
-            }
-            if (tab == 0) {
-                Chat(source, now.video.id)
-            } else {
-                About(now, subscribed, liked, player, videos)
+    val video = now.video
+    val isOpen = now.opened != null
+    val hasReplay by produceState(false, video.id, isOpen) {
+        value = false
+        // Streams are long, so there is no need to ask for every short video.
+        if (isOpen && !video.isLive && (video.durationSeconds ?: 0) > 10 * 60) {
+            value = try {
+                source.hasChatReplay(video.id)
+            } catch (e: CancellationException) {
+                throw e
+            } catch (_: Exception) {
+                false
             }
         }
-    } else {
+    }
+    if (!isOpen || !video.isLive && !hasReplay) {
         About(now, subscribed, liked, player, videos)
+        return
+    }
+    // A live chat is why people open a stream, but a recorded one is only an extra.
+    var tab by rememberSaveable(video.id) { mutableIntStateOf(if (video.isLive) 0 else 1) }
+    val position = remember(video.id) { AtomicLong(controller.player.currentPosition) }
+    if (!video.isLive) {
+        LaunchedEffect(video.id) {
+            while (true) {
+                position.set(controller.player.currentPosition)
+                delay(250)
+            }
+        }
+    }
+    Column(Modifier.fillMaxSize()) {
+        PrimaryTabRow(tab) {
+            Tab(
+                tab == 0, { tab = 0 },
+                text = { Text(if (video.isLive) "Live chat" else "Chat replay") },
+            )
+            Tab(tab == 1, { tab = 1 }, text = { Text("About") })
+        }
+        if (tab == 0) {
+            ChatPanel(
+                chat.model, video.id,
+                events = {
+                    if (video.isLive) {
+                        source.chat(video.id)
+                    } else {
+                        source.chatReplay(video.id, position::get)
+                    }
+                },
+                chat.settings, chat.writer.takeIf { video.isLive },
+            )
+        } else {
+            About(now, subscribed, liked, player, videos)
+        }
     }
 }
 
@@ -336,64 +390,6 @@ private fun About(
             )
         }
     }
-}
-
-@Composable
-private fun Chat(source: VideoSource, videoId: String) {
-    val messages = remember(videoId) { mutableStateListOf<ChatMessage>() }
-    var status by remember(videoId) { mutableStateOf<String?>("Connecting to the chat") }
-    LaunchedEffect(videoId) {
-        try {
-            source.chat(videoId).collect {
-                status = null
-                messages += it
-                if (messages.size > 500) messages.removeRange(0, 100)
-            }
-            status = "The chat has ended"
-        } catch (e: CancellationException) {
-            throw e
-        } catch (e: Exception) {
-            status = "The chat could not be loaded. ${errorText(e)}"
-        }
-    }
-    // Reversed, so new messages push old ones up and the list stays put while scrolled back.
-    LazyColumn(
-        Modifier.fillMaxSize().navigationBarsPadding().padding(horizontal = 16.dp),
-        reverseLayout = true,
-        verticalArrangement = Arrangement.spacedBy(8.dp, Alignment.Bottom),
-    ) {
-        status?.let {
-            item {
-                Text(
-                    it, Modifier.padding(vertical = 12.dp),
-                    color = MaterialTheme.colorScheme.onSurfaceVariant,
-                )
-            }
-        }
-        items(messages.asReversed(), key = { it.id }) { ChatLine(it) }
-    }
-}
-
-@Composable
-private fun ChatLine(message: ChatMessage) {
-    val paid = message.paidAmount
-    Text(
-        buildAnnotatedString {
-            withStyle(
-                SpanStyle(MaterialTheme.colorScheme.primary, fontWeight = FontWeight.Medium),
-            ) { append(message.author) }
-            if (paid != null) append(" $paid")
-            append("  ")
-            append(message.text)
-        },
-        if (paid == null) {
-            Modifier
-        } else {
-            Modifier.fillMaxWidth().clip(RoundedCornerShape(12.dp))
-                .background(MaterialTheme.colorScheme.tertiaryContainer).padding(12.dp)
-        },
-        style = MaterialTheme.typography.bodyMedium,
-    )
 }
 
 /** The small bar above the navigation while something plays. */

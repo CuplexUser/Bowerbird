@@ -3,6 +3,8 @@ package se.cuplex.bowerbird.ui
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
@@ -12,6 +14,8 @@ import androidx.compose.foundation.selection.toggleable
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.OutlinedTextField
+import androidx.compose.material3.TextButton
 import androidx.compose.material3.SegmentedButton
 import androidx.compose.material3.SegmentedButtonDefaults
 import androidx.compose.material3.SingleChoiceSegmentedButtonRow
@@ -28,17 +32,21 @@ import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import se.cuplex.bowerbird.BowerbirdApp
-import se.cuplex.bowerbird.BuildConfig
 import se.cuplex.bowerbird.Settings
 import kotlin.math.roundToInt
 
 @Composable
-internal fun SettingsScreen(app: BowerbirdApp, padding: PaddingValues) = Column(
+internal fun SettingsScreen(
+    app: BowerbirdApp,
+    padding: PaddingValues,
+    onRumblePage: () -> Unit,
+) = Column(
     Modifier.fillMaxSize().padding(padding).verticalScroll(rememberScrollState())
         .padding(horizontal = 20.dp).widthIn(max = 560.dp),
 ) {
-    AccountSection(app)
+    AccountSection(app, onRumblePage)
     RecommendationSettings(app.settings)
+    ChatSettings(app.settings)
     Heading("Video quality")
     Explanation(
         "The highest quality to load. Lower quality uses less data. A change applies from the " +
@@ -46,12 +54,9 @@ internal fun SettingsScreen(app: BowerbirdApp, padding: PaddingValues) = Column(
     )
     QualityChoice("On Wi-Fi", app.settings.wifiHeight)
     QualityChoice("On mobile data", app.settings.mobileHeight)
-    Text(
-        "Bowerbird ${BuildConfig.VERSION_NAME} (${BuildConfig.VERSION_CODE})",
-        Modifier.padding(vertical = 32.dp),
-        style = MaterialTheme.typography.bodyMedium,
-        color = MaterialTheme.colorScheme.onSurfaceVariant,
-    )
+    BackupSection(app)
+    AboutSection(app)
+    Spacer(Modifier.height(32.dp))
 }
 
 @Composable
@@ -84,7 +89,31 @@ private fun RecommendationSettings(settings: Settings) {
 }
 
 @Composable
-private fun Choice(title: String, text: String, on: Boolean, onChange: (Boolean) -> Unit) = Row(
+private fun ChatSettings(settings: Settings) {
+    val words by settings.hiddenChatWords.collectAsStateWithLifecycle()
+    val people by settings.hiddenChatPeople.collectAsStateWithLifecycle()
+    Heading("Live chat")
+    OutlinedTextField(
+        words, settings::setHiddenChatWords, Modifier.fillMaxWidth().padding(top = 12.dp),
+        label = { Text("Hide messages with these words") },
+        supportingText = { Text("Put a comma between them") },
+    )
+    if (people.isNotEmpty()) {
+        Text(
+            "Hidden people", Modifier.padding(top = 16.dp),
+            style = MaterialTheme.typography.titleMedium,
+        )
+        people.entries.sortedBy { it.value.lowercase() }.forEach { (id, name) ->
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                Text(name, Modifier.weight(1f))
+                TextButton({ settings.setHiddenChatPeople(people - id) }) { Text("Show again") }
+            }
+        }
+    }
+}
+
+@Composable
+internal fun Choice(title: String, text: String, on: Boolean, onChange: (Boolean) -> Unit) = Row(
     Modifier.fillMaxWidth().toggleable(on, role = Role.Switch, onValueChange = onChange)
         .padding(vertical = 12.dp),
     verticalAlignment = Alignment.CenterVertically,

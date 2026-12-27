@@ -31,7 +31,7 @@ import se.cuplex.bowerbird.BowerbirdApp
 import se.cuplex.bowerbird.account.Permission
 
 @Composable
-internal fun AccountSection(app: BowerbirdApp) = Column {
+internal fun AccountSection(app: BowerbirdApp, onRumblePage: () -> Unit) = Column {
     val account = app.account
     val state by account.state.collectAsStateWithLifecycle()
     // Survives when Android closes the app behind Google's screen.
@@ -65,7 +65,8 @@ internal fun AccountSection(app: BowerbirdApp) = Column {
         Explanation(
             "Connected${state.channelName?.let { " to the channel $it" }.orEmpty()}. Your subscriptions and likes are copied here once a day" +
                 state.syncedAt?.let { ", last ${formatAge(it)}." }.orEmpty().ifEmpty { "." } +
-                " Nothing you do in Bowerbird changes your YouTube account.\n\nWrong channel? " +
+                " Bowerbird only changes something at YouTube when you write in a live chat." +
+                "\n\nWrong channel? " +
                 if (account.canChooseChannel) {
                     "Disconnect, then connect again to choose another one."
                 } else {
@@ -95,6 +96,8 @@ internal fun AccountSection(app: BowerbirdApp) = Column {
     }
     Progress(state.syncing)
 
+    RumbleAccountSection(app, onRumblePage)
+
     Heading("Import from a file")
     Explanation(
         "Adds subscriptions from Google Takeout, NewPipe and PipePipe. From Takeout, it also " +
@@ -110,6 +113,39 @@ internal fun AccountSection(app: BowerbirdApp) = Column {
 }
 
 @Composable
+private fun RumbleAccountSection(app: BowerbirdApp, onSignIn: () -> Unit) = Column {
+    val on by app.settings.rumble.collectAsStateWithLifecycle()
+    val state by app.rumble.state.collectAsStateWithLifecycle()
+    Heading("Rumble")
+    Choice("Show Rumble", "In the feeds, Live and Search", on, app.settings::setRumble)
+    if (!on) return@Column
+    Explanation(
+        if (state.signedIn) {
+            "Signed in. The ${state.followed} channels you follow are copied here once a day" +
+                state.syncedAt?.let { ", last ${formatAge(it)}." }.orEmpty().ifEmpty { "." } +
+                " Bowerbird only changes something at Rumble when you write in a live chat."
+        } else {
+            "Sign in to bring in the channels you follow and to write in live chats. You do that " +
+                "on Rumble's own page, so Bowerbird never sees your password."
+        },
+    )
+    Problem(state.problem)
+    Buttons {
+        if (state.signedIn) {
+            FilledTonalButton(
+                { app.scope.launch { app.rumble.sync() } }, enabled = !state.syncing,
+            ) { Text("Sync now") }
+            TextButton(
+                { app.scope.launch { app.rumble.signOut() } }, enabled = !state.syncing,
+            ) { Text("Sign out") }
+        } else {
+            Button(onSignIn, enabled = !state.syncing) { Text("Sign in to Rumble") }
+        }
+    }
+    Progress(state.syncing)
+}
+
+@Composable
 internal fun Heading(text: String) = Text(
     text, Modifier.padding(top = 32.dp), style = MaterialTheme.typography.titleLarge,
 )
@@ -122,7 +158,7 @@ internal fun Explanation(text: String) = Text(
 )
 
 @Composable
-private fun Problem(text: String?) {
+internal fun Problem(text: String?) {
     if (text != null) {
         Text(
             text, Modifier.padding(top = 12.dp), style = MaterialTheme.typography.bodyMedium,
@@ -132,11 +168,11 @@ private fun Problem(text: String?) {
 }
 
 @Composable
-private fun Buttons(content: @Composable () -> Unit) = FlowRow(
+internal fun Buttons(content: @Composable () -> Unit) = FlowRow(
     Modifier.padding(top = 12.dp), horizontalArrangement = Arrangement.spacedBy(8.dp),
 ) { content() }
 
 @Composable
-private fun Progress(visible: Boolean) {
+internal fun Progress(visible: Boolean) {
     if (visible) LinearProgressIndicator(Modifier.fillMaxWidth().padding(top = 12.dp))
 }

@@ -45,6 +45,7 @@ import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.viewmodel.compose.viewModel
 import kotlinx.coroutines.flow.map
@@ -55,17 +56,21 @@ import se.cuplex.bowerbird.model.Channel
 import se.cuplex.bowerbird.model.Reaction
 import se.cuplex.bowerbird.model.Video
 import se.cuplex.bowerbird.model.sourceOf
+import se.cuplex.bowerbird.source.VideoSource
 import java.time.Duration
 
 private enum class Tab(val title: String, val icon: Int) {
     FOR_YOU("For you", R.drawable.ic_home),
     NEW_TO_YOU("New to you", R.drawable.ic_explore),
+    LIVE("Live", R.drawable.ic_live),
     SUBSCRIPTIONS("Subscriptions", R.drawable.ic_subscriptions),
     SEARCH("Search", R.drawable.ic_search),
 }
 
 private const val HISTORY = "history"
 private const val SETTINGS = "settings"
+private const val RUMBLE_SIGN_IN = "rumble sign-in"
+private const val RUMBLE_CHECK = "rumble check"
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
@@ -86,7 +91,7 @@ internal fun BowerbirdScreen(
     val saved = rememberSaveableStateHolder()
 
     var tab by rememberSaveable { mutableStateOf(Tab.FOR_YOU) }
-    // Pages opened on top of the tabs: "history", "settings", or a channel ID and name.
+    // Pages opened on top of the tabs: one of the names above, or a channel ID and name.
     var pages by rememberSaveable { mutableStateOf(listOf<String>()) }
     var menu by remember { mutableStateOf<MenuTarget?>(null) }
     var refreshing by remember { mutableStateOf(false) }
@@ -109,6 +114,18 @@ internal fun BowerbirdScreen(
     }
     val search = viewModel { SearchViewModel(app.sources.values.first(), library) }
     val history = viewModel { HistoryViewModel(library) }
+    val live = viewModel { LiveViewModel(library) }
+    val chat = viewModel { ChatViewModel() }
+    val account by app.account.state.collectAsStateWithLifecycle()
+    val rumble by app.rumble.state.collectAsStateWithLifecycle()
+    val rumbleOn by app.settings.rumble.collectAsStateWithLifecycle()
+    val sources = remember(rumbleOn) { app.shownSources(rumbleOn) }
+    LaunchedEffect(Unit) {
+        if (app.settings.lookForUpdates.value) app.updates.checkIfDue()
+        val release = app.updates.state.value.available ?: return@LaunchedEffect
+        val answer = snackbar.showSnackbar("Bowerbird ${release.versionName} is available", "View")
+        if (answer == SnackbarResult.ActionPerformed) pages = pages + SETTINGS
+    }
     LaunchedEffect(subscriptions?.size) {
         subscriptions?.let {
             forYou.subscriptionsChanged(it.size)
@@ -214,6 +231,7 @@ internal fun BowerbirdScreen(
                                     null -> tab.title
                                     HISTORY -> "History"
                                     SETTINGS -> "Settings"
+                                    RUMBLE_SIGN_IN, RUMBLE_CHECK -> "Rumble"
                                     else -> page.substringAfter('\n')
                                 },
                                 onBack = if (page != null) ({ pages = pages.dropLast(1) }) else null,
@@ -237,7 +255,15 @@ internal fun BowerbirdScreen(
                                         NavigationBarItem(
                                             it == tab, { select(it) },
                                             { Icon(painterResource(it.icon), null) },
-                                            label = { Text(it.title, maxLines = 1) },
+                                            // Five labels need all the room there is.
+                                            label = {
+                                                Text(
+                                                    it.title, maxLines = 1, softWrap = false,
+                                                    overflow = TextOverflow.Visible,
+                                                    style = MaterialTheme.typography.labelSmall,
+                                                    letterSpacing = 0.sp,
+                                                )
+                                            },
                                         )
                                     }
                                 }
@@ -250,7 +276,13 @@ internal fun BowerbirdScreen(
                     saved.SaveableStateProvider(page ?: tab.name) {
                         when {
                             page == HISTORY -> HistoryScreen(history, actions, padding)
-                            page == SETTINGS -> SettingsScreen(app, padding)
+                            page == SETTINGS -> SettingsScreen(app, padding) {
+                                pages = pages + RUMBLE_SIGN_IN
+                            }
+                            page == RUMBLE_SIGN_IN || page == RUMBLE_CHECK -> RumblePage(
+                                app, signIn = page == RUMBLE_SIGN_IN, padding,
+                                onDone = { pages = pages - page },
+                            )
                             page != null -> {
                                 val id = page.substringBefore('\n')
                                 ChannelScreen(
@@ -263,7 +295,7 @@ internal fun BowerbirdScreen(
                                 )
                             }
                             else -> TabContent(
-                                tab, forYou, newToYou, search, subscriptions, app,
+                                tab, forYou, newToYou, live, search, subscriptions, app,
                                 subscribedIds, setSubscribed, actions, padding, refreshing,
                                 onRefresh = {
                                     scope.launch {
@@ -273,7 +305,8 @@ internal fun BowerbirdScreen(
                                     }
                                 },
                                 onFindChannels = { tab = Tab.SEARCH },
-                                onConnect = { pages = pages + SETTINGS },
+                                onConnect = { pages = pages + SETTINGS }, sources,
+                                onCheck = { pages = pages + RUMBLE_CHECK },
                             )
                         }
                     }
@@ -286,6 +319,7 @@ internal fun BowerbirdScreen(
             enter = slideInVertically { it }, exit = slideOutVertically { it },
         ) {
             val current = now ?: return@AnimatedVisibility
+            val isRumble = sourceOf(current.video.id) == "rb"
             val configuration = LocalConfiguration.current
             // A phone on its side has no room for anything but the video.
             val sideways = configuration.orientation == Configuration.ORIENTATION_LANDSCAPE &&
@@ -314,6 +348,18 @@ internal fun BowerbirdScreen(
                     share = share,
                 ),
                 videos = actions,
+                chat = PlayerChat(
+                    chat, app.settings,
+                    ChatWriter(
+                        isReady = if (isRumble) rumble.signedIn else account.connected,
+                        siteName = if (isRumble) "Rumble" else "YouTube",
+                        connect = {
+                            pages = pages + SETTINGS
+                            onPlayerExpanded(false)
+                        },
+                        send = if (isRumble) app.rumble::sendChat else app.account::sendChat,
+                    ),
+                ),
             )
         }
     }
@@ -325,6 +371,7 @@ private fun TabContent(
     tab: Tab,
     forYou: FeedViewModel,
     newToYou: FeedViewModel,
+    live: LiveViewModel,
     search: SearchViewModel,
     subscriptions: List<Channel>?,
     app: BowerbirdApp,
@@ -336,12 +383,17 @@ private fun TabContent(
     onRefresh: () -> Unit,
     onFindChannels: () -> Unit,
     onConnect: () -> Unit,
+    sources: List<VideoSource>,
+    onCheck: () -> Unit,
 ) = when (tab) {
     Tab.FOR_YOU -> FeedScreen(
         forYou, FeedKind.FOR_YOU, actions, padding, onFindChannels, onConnect,
     )
     Tab.NEW_TO_YOU -> FeedScreen(
         newToYou, FeedKind.NEW_TO_YOU, actions, padding, onFindChannels, onConnect,
+    )
+    Tab.LIVE -> LiveScreen(
+        live, app.library, sources, actions, padding,
     )
     Tab.SUBSCRIPTIONS -> {
         val videos by remember { app.library.subscriptionVideos() }
@@ -351,11 +403,12 @@ private fun TabContent(
             videos?.filterNot { settings.hideShorts && it.isShort }
         }
         SubscriptionsScreen(
-            subscriptions, shown, refreshing, onRefresh, actions, padding, onFindChannels,
+            subscriptions?.filter { channel -> sources.any { it.id == sourceOf(channel.id) } },
+            shown, refreshing, onRefresh, actions, padding, onFindChannels,
             onConnect,
         )
     }
-    Tab.SEARCH -> SearchScreen(search, subscribedIds, setSubscribed, actions, padding)
+    Tab.SEARCH -> SearchScreen(search, sources, onCheck, subscribedIds, setSubscribed, actions, padding)
 }
 
 @OptIn(ExperimentalMaterial3Api::class)

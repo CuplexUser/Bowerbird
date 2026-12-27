@@ -23,6 +23,7 @@ import androidx.lifecycle.Lifecycle
 import androidx.media3.common.Player
 import androidx.media3.common.util.UnstableApi
 import se.cuplex.bowerbird.model.Video
+import se.cuplex.bowerbird.sharing.ErrorReport
 import se.cuplex.bowerbird.ui.BowerbirdScreen
 import se.cuplex.bowerbird.ui.BowerbirdTheme
 
@@ -54,6 +55,12 @@ class MainActivity : ComponentActivity() {
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
+        // Android doesn't let an app open a screen when it stopped in the background.
+        if (ErrorReport.isWaiting(this)) {
+            startActivity(ErrorReport.screen(this))
+            finish()
+            return
+        }
         enableEdgeToEdge()
         playerExpanded = savedInstanceState?.getBoolean(EXPANDED) ?: false
         if (Build.VERSION.SDK_INT >= 33 && checkSelfPermission(

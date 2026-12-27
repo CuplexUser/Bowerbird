@@ -321,6 +321,24 @@ class AccountSync(private val context: Context, private val library: Library) {
         return withToken(Permission.YOUTUBE) { youTube.videos(it, own) }
     }
 
+    /** Writes in the chat of a live stream. Returns what went wrong, or null when it was sent. */
+    suspend fun sendChat(videoId: String, text: String): String? = try {
+        withToken(Permission.YOUTUBE) { youTube.sendChat(it, rawId(videoId), text) }
+        null
+    } catch (e: CancellationException) {
+        throw e
+    } catch (e: Exception) {
+        Log.w(TAG, "Chat: ${(e as? GoogleApiException)?.reason} ${e.message}")
+        when ((e as? GoogleApiException)?.reason) {
+            "rateLimitExceeded" -> "You're writing too fast. Wait a moment and try again."
+            "liveChatEnded" -> "This chat has ended."
+            "liveChatDisabled" -> "The chat is turned off."
+            "forbidden" -> "YouTube doesn't let your channel write in this chat."
+            "youtubeSignupRequired" -> "Your Google account needs a YouTube channel to write."
+            else -> explain(e) ?: "The message was not sent."
+        }
+    }
+
     private suspend fun <T> withToken(
         permission: Permission,
         block: suspend (String) -> T,

@@ -14,17 +14,26 @@ import org.json.JSONObject
 import java.util.concurrent.ConcurrentHashMap
 
 /**
- * A real browser page on rumble.com. Some Rumble endpoints only answer browsers, so those requests
- * run inside this page. If Rumble shows a check, [view] can be displayed for the user to pass it.
+ * A real browser page on rumble.com. Some of Rumble's pages only answer browsers, so those
+ * requests run inside this one.
  */
 @SuppressLint("SetJavaScriptEnabled")
 class RumbleWebSession(context: Context) {
-    val view = WebView(context)
+    private val view = WebView(context)
     private val pending = ConcurrentHashMap<String, CompletableDeferred<Answer>>()
     private var pageReady = CompletableDeferred<Unit>()
     private var nextId = 0
 
-    class Answer(val status: Int, val body: String)
+    /**
+     * [url] is where the request ended up after redirects. The [status] is 0 if there was no
+     * answer, or if it was a redirect that wasn't followed.
+     */
+    class Answer(
+        val status: Int,
+        val body: String,
+        val url: String,
+        val isRedirect: Boolean = false,
+    )
 
     init {
         check(WebViewFeature.isFeatureSupported(WebViewFeature.WEB_MESSAGE_LISTENER)) {
@@ -40,7 +49,12 @@ class RumbleWebSession(context: Context) {
             if (isMainFrame && data != null) {
                 val json = JSONObject(data)
                 pending.remove(json.getString("id"))
-                    ?.complete(Answer(json.getInt("status"), json.getString("body")))
+                    ?.complete(
+                        Answer(
+                            json.getInt("status"), json.getString("body"), json.optString("url"),
+                            json.optString("type") == "opaqueredirect",
+                        ),
+                    )
             }
         }
         view.webViewClient = object : WebViewClient() {
@@ -48,19 +62,22 @@ class RumbleWebSession(context: Context) {
                 pageReady.complete(Unit)
             }
         }
-        view.loadUrl("https://rumble.com/")
+        // A small page, because only its address matters.
+        view.loadUrl("https://rumble.com/browse/live")
     }
 
     /** Fetches a rumble.com path from inside the page. */
-    suspend fun fetch(path: String): Answer = withContext(Dispatchers.Main) {
+    suspend fun fetch(path: String, follow: Boolean = true): Answer = withContext(Dispatchers.Main) {
         withTimeout(TIMEOUT_MS) {
             pageReady.await()
+            val redirect = if (follow) "follow" else "manual"
             val id = (nextId++).toString()
             val answer = CompletableDeferred<Answer>()
             pending[id] = answer
             view.evaluateJavascript(
-                "fetch(${JSONObject.quote(path)}).then(r => r.text().then(b => " +
-                    "bowerbird.postMessage(JSON.stringify({id:'$id',status:r.status,body:b}))))" +
+                "fetch(${JSONObject.quote(path)},{redirect:'$redirect'}).then(r => r.text().then(b => " +
+                    "bowerbird.postMessage(" +
+                    "JSON.stringify({id:'$id',status:r.status,body:b,url:r.url,type:r.type}))))" +
                     ".catch(e => bowerbird.postMessage(" +
                     "JSON.stringify({id:'$id',status:0,body:String(e)})));",
                 null,
@@ -71,6 +88,11 @@ class RumbleWebSession(context: Context) {
                 pending.remove(id)
             }
         }
+    }
+
+    fun close() {
+        pending.values.forEach { it.cancel() }
+        view.destroy()
     }
 
     private companion object {

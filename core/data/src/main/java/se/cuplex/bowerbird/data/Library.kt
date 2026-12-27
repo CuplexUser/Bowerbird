@@ -15,6 +15,7 @@ import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.Semaphore
 import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.sync.withPermit
+import org.json.JSONObject
 import se.cuplex.bowerbird.model.Channel
 import se.cuplex.bowerbird.model.Impression
 import se.cuplex.bowerbird.model.Reaction
@@ -34,6 +35,8 @@ import java.time.Instant
 class Library(
     context: Context,
     private val sources: Map<String, VideoSource>,
+    /** Whether the user wants to see a source. What is stored stays when it is turned off. */
+    private val isOn: (sourceId: String) -> Boolean,
     /** Full details by video ID, as far as they can be looked up cheaply. */
     private val lookUp: suspend (ids: List<String>) -> List<Video>,
 ) {
@@ -51,8 +54,16 @@ class Library(
         dao.subscriptionVideos(Instant.now().minus(Duration.ofDays(60)), 400)
             .map { rows ->
                 val now = Instant.now()
-                rows.map(VideoRow::toVideo).filter { it.publishedAt!! <= now } // Not planned ones.
+                rows.map(VideoRow::toVideo) // Without planned ones.
+                    .filter { it.publishedAt!! <= now && isOn(sourceOf(it.id)) }
             }
+
+    /** Streams from subscriptions that are live now, as far as is known. */
+    fun liveSubscriptions(): Flow<List<Video>> =
+        dao.liveSubscriptions(Instant.now().minus(Duration.ofHours(3)))
+            .map { rows -> rows.map(VideoRow::toVideo).filter { isOn(sourceOf(it.id)) } }
+
+    val blocked: Flow<Set<String>> = dao.blocked().map { it.toSet() }
 
     val history: Flow<List<WatchEvent>> = dao.events(HISTORY_LIMIT)
         .map { rows -> rows.map { it.toWatchEvent() } }
@@ -145,7 +156,8 @@ class Library(
         val pause = if (stock < FULL_STOCK) Duration.ofMinutes(20) else Duration.ofHours(5)
         if (last != null && last > now.minus(pause)) return@withLock
         val seeds = pickSeeds(
-            history.first(), used.map { it.videoId }.toSet(), now,
+            history.first().filter { isOn(sourceOf(it.video.id)) },
+            used.map { it.videoId }.toSet(), now,
             count = if (stock < FULL_STOCK) 16 else 6,
         )
         val limit = Semaphore(PARALLEL_REQUESTS / 2)
@@ -157,7 +169,9 @@ class Library(
                             val source = sources[sourceOf(seed.id)] ?: return@withPermit
                             // One video can't take over the suggestions.
                             val found = source.related(seed.id)
-                                .filter { it.channelId !in subscribed && !it.isShort }
+                                .filter {
+                                    it.channelId !in subscribed && !it.isShort && !it.isLive
+                                }
                                 .take(PER_SEED).map { it.copy(foundThrough = seed.title) }
                             saveDiscoveries(found)
                             dao.saveSeeds(listOf(SeedRow(seed.id, now)))
@@ -192,6 +206,7 @@ class Library(
         val limit = Semaphore(PARALLEL_REQUESTS)
         val active = dao.activeChannels(now.minus(Duration.ofDays(21))).toSet()
         dao.subscriptions().first()
+            .filter { isOn(sourceOf(it.id)) }
             .filter { row ->
                 // Many subscriptions are to channels that rarely post, so those can wait.
                 val age = if (row.id in active) maxAge else maxOf(maxAge, QUIET_CHANNEL_AGE)
@@ -279,11 +294,29 @@ class Library(
         _historyCleared.emit(Unit)
     }
 
+    /** Everything that can't be fetched again. */
+    suspend fun backup(): JSONObject {
+        val events = dao.allEvents()
+        val positions = dao.positions().first()
+        val videos = (events.map { it.videoId } + positions.map { it.videoId }).distinct()
+            .chunked(500).flatMap { dao.videosById(it) }
+        return Backup(
+            dao.allChannels(), videos, events, positions,
+            dao.impressions(Instant.now().minus(IMPRESSION_MEMORY)),
+        ).toJson()
+    }
+
+    /** Replaces everything with a backup. Changes nothing if [saved] can't be read. */
+    suspend fun restore(saved: JSONObject) {
+        dao.restore(Backup.read(saved))
+        _historyCleared.emit(Unit)
+    }
+
     /** Videos the feeds can choose from. */
     suspend fun candidates(): List<Video> {
         val now = Instant.now()
         return dao.candidates(now.minus(Duration.ofDays(45)), now.minus(Duration.ofDays(14)))
-            .map(VideoRow::toVideo)
+            .map(VideoRow::toVideo).filter { isOn(sourceOf(it.id)) }
     }
 
     suspend fun userState(): UserState {

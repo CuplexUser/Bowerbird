@@ -1,6 +1,7 @@
 package se.cuplex.bowerbird.youtube.account
 
 import com.grack.nanojson.JsonObject
+import com.grack.nanojson.JsonWriter
 import okhttp3.FormBody
 import okhttp3.HttpUrl
 import okhttp3.HttpUrl.Companion.toHttpUrl
@@ -9,9 +10,11 @@ import se.cuplex.bowerbird.model.Channel
 import se.cuplex.bowerbird.model.Video
 import se.cuplex.bowerbird.youtube.YouTubeCatalog
 import se.cuplex.bowerbird.youtube.io
+import java.io.IOException
 import java.time.Duration
 import java.time.Instant
 import java.time.format.DateTimeParseException
+import java.util.concurrent.ConcurrentHashMap
 
 /** Reads the user's own YouTube account through the official YouTube Data API. */
 class YouTubeAccount {
@@ -58,6 +61,25 @@ class YouTubeAccount {
             api.get(url, token).getArray("items").orEmpty()
                 .filterIsInstance<JsonObject>().mapNotNull(::video)
         }
+
+    private val chatIds = ConcurrentHashMap<String, String>()
+
+    /** Writes in the chat of a live stream, for everyone to see, as the user's channel. */
+    suspend fun sendChat(token: String, videoId: String, text: String) {
+        val chatId = chatIds[videoId] ?: api.get(
+            "$API/videos?part=liveStreamingDetails&id=$videoId".toHttpUrl(), token,
+        ).getArray("items").orEmpty().filterIsInstance<JsonObject>().firstOrNull()
+            ?.getObject("liveStreamingDetails")?.getString("activeLiveChatId")
+            ?.also { chatIds[videoId] = it }
+            ?: throw IOException("This stream has no open chat.")
+        val message = JsonObject.builder().`object`("snippet")
+            .value("liveChatId", chatId).value("type", "textMessageEvent")
+            .`object`("textMessageDetails").value("messageText", text).end()
+            .end().done()
+        api.post(
+            "$API/liveChat/messages?part=snippet".toHttpUrl(), JsonWriter.string(message), token,
+        )
+    }
 
     /** Takes back every permission the user gave the app. */
     suspend fun revoke(token: String) = io {

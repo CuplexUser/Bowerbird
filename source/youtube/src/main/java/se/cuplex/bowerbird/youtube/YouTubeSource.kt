@@ -6,9 +6,11 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.runInterruptible
 import org.schabi.newpipe.extractor.NewPipe
-import se.cuplex.bowerbird.model.ChatMessage
+import org.schabi.newpipe.extractor.exceptions.AntiBotLoginRequiredException
+import se.cuplex.bowerbird.model.ChatEvent
 import se.cuplex.bowerbird.model.rawId
 import se.cuplex.bowerbird.source.VideoSource
+import java.io.IOException
 
 @UnstableApi
 class YouTubeSource(context: Context) : VideoSource {
@@ -33,10 +35,28 @@ class YouTubeSource(context: Context) : VideoSource {
     override suspend fun related(videoId: String) = io { catalog.related(rawId(videoId)) }
 
     override suspend fun open(videoId: String, attempt: Int, maxHeight: Int) = io {
-        YouTubeClient.entries.getOrNull(attempt)?.let { playback.open(rawId(videoId), it, maxHeight) }
+        YouTubeClient.entries.getOrNull(attempt)?.let {
+            try {
+                playback.open(rawId(videoId), it, maxHeight)
+            } catch (e: AntiBotLoginRequiredException) {
+                throw IOException(
+                    "YouTube takes this connection for a robot. That usually passes after a while, " +
+                        "or on another network.",
+                    e,
+                )
+            }
+        }
     }
 
-    override fun chat(videoId: String): Flow<ChatMessage> = YouTubeChat().messages(rawId(videoId))
+    override suspend fun liveNow() = io { catalog.liveNow() }
+
+    override fun chat(videoId: String): Flow<ChatEvent> = YouTubeChat().live(rawId(videoId))
+
+    override suspend fun hasChatReplay(videoId: String) =
+        io { YouTubeChat().firstContinuation(rawId(videoId)) != null }
+
+    override fun chatReplay(videoId: String, position: () -> Long): Flow<ChatEvent> =
+        YouTubeChat().replay(rawId(videoId), position)
 
     override fun webUrl(videoId: String) = "https://youtu.be/${rawId(videoId)}"
 

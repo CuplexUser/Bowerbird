@@ -17,6 +17,7 @@ room = "2.8.5"
 coil = "3.7.0"
 json = "20261213"
 work = "2.12.0"
+jsoup = "1.22.2"
 playServicesAuth = "22.0.0"
 
 [libraries]
@@ -51,6 +52,8 @@ json = { module = "org.json:json", version.ref = "json" }
 androidx-work = { module = "androidx.work:work-runtime", version.ref = "work" }
 play-services-auth = { module = "com.google.android.gms:play-services-auth", version.ref = "playServicesAuth" }
 coroutines-core = { module = "org.jetbrains.kotlinx:kotlinx-coroutines-core", version.ref = "coroutines" }
+
+jsoup = { module = "org.jsoup:jsoup", version.ref = "jsoup" }
 
 [plugins]
 android-application = { id = "com.android.application", version.ref = "agp" }

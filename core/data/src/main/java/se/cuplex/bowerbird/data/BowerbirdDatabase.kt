@@ -61,6 +61,17 @@ internal abstract class LibraryDao {
     )
     abstract fun subscriptionVideos(since: Instant, limit: Int): Flow<List<VideoRow>>
 
+    /** Streams of subscribed channels that were live the last time anyone looked. */
+    @Query(
+        """SELECT v.* FROM videos v JOIN channels c ON c.id = v.channelId
+        WHERE c.subscribedAt IS NOT NULL AND v.isLive AND v.updatedAt > :since
+        ORDER BY v.viewCount DESC""",
+    )
+    abstract fun liveSubscriptions(since: Instant): Flow<List<VideoRow>>
+
+    @Query("SELECT id FROM channels WHERE isBlocked")
+    abstract fun blocked(): Flow<List<String>>
+
     @Query(
         """SELECT v.* FROM videos v JOIN channels c ON c.id = v.channelId
         WHERE c.subscribedAt IS NOT NULL AND v.publishedAt > :published
@@ -132,7 +143,7 @@ internal abstract class LibraryDao {
     }
 
     @Query("SELECT * FROM channels")
-    protected abstract suspend fun allChannels(): List<ChannelRow>
+    abstract suspend fun allChannels(): List<ChannelRow>
 
     @Upsert
     protected abstract suspend fun saveChannels(channels: List<ChannelRow>)
@@ -180,7 +191,7 @@ internal abstract class LibraryDao {
         Triple(videoId, reaction, at.takeIf { reaction == Reaction.NONE })
 
     @Query("SELECT * FROM events")
-    protected abstract suspend fun allEvents(): List<EventRow>
+    abstract suspend fun allEvents(): List<EventRow>
 
     @Insert
     protected abstract suspend fun addEvents(events: List<EventRow>)
@@ -236,6 +247,26 @@ internal abstract class LibraryDao {
 
     @Query("DELETE FROM positions")
     abstract suspend fun deleteAllPositions()
+
+    // Backup
+
+    @Transaction
+    open suspend fun restore(backup: Backup) {
+        deleteAllEvents()
+        deleteAllImpressions()
+        deleteAllPositions()
+        deleteAllSeeds()
+        deleteAllDiscoveries()
+        deleteAllChannels()
+        backup.videos.chunked(500).forEach { addUnknownVideos(it) }
+        saveChannels(backup.channels)
+        addEvents(backup.events)
+        addImpressions(backup.impressions)
+        backup.positions.forEach { savePosition(it) }
+    }
+
+    @Query("DELETE FROM channels")
+    protected abstract suspend fun deleteAllChannels()
 
     // Cleanup
 

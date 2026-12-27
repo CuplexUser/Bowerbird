@@ -1,14 +1,18 @@
 package se.cuplex.bowerbird.youtube
 
-import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.flow.take
+import kotlinx.coroutines.flow.toList
+import kotlinx.coroutines.launch
 import kotlinx.coroutines.runBlocking
 import kotlinx.coroutines.withTimeout
-import org.json.JSONObject
+import kotlinx.coroutines.withTimeoutOrNull
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertTrue
 import org.junit.Before
 import org.junit.Test
 import org.schabi.newpipe.extractor.NewPipe
+import se.cuplex.bowerbird.model.ChatEvent
 import se.cuplex.bowerbird.source.SearchResult
 import java.time.Duration
 import java.time.Instant
@@ -22,7 +26,9 @@ class YouTubeLiveTest {
 
     @Test
     fun `search finds videos and channels, with more pages`() = runBlocking {
-        val first = catalog.search("fireship")
+        // YouTube leaves the channel out of some of its answers.
+        val first = generateSequence { catalog.search("fireship") }.take(5)
+            .first { page -> page.items.any { it is SearchResult.OfChannel } }
         val videos = first.items.filterIsInstance<SearchResult.OfVideo>().map { it.video }
         val channels = first.items.filterIsInstance<SearchResult.OfChannel>().map { it.channel }
         println("Search: ${videos.size} videos, ${channels.size} channels, first ${channels.firstOrNull()}")
@@ -57,15 +63,36 @@ class YouTubeLiveTest {
 
     @Test
     fun `live chat delivers messages`() = runBlocking {
-        val live = catalog.search("live news").items.filterIsInstance<SearchResult.OfVideo>()
-            .map { it.video }.filter { it.isLive }
-        println("Live results: ${live.size}")
-        val message = live.take(4).firstNotNullOf { video ->
+        val live = catalog.liveNow().items
+        println("Live now: ${live.size}, first ${live.first()}")
+        assertTrue(live.size >= 10)
+        assertTrue(live.all { it.isLive && it.channelName.isNotEmpty() })
+        val events = live.take(6).firstNotNullOf { video ->
             runCatching {
-                withTimeout(20_000) { YouTubeChat().messages(video.id.drop(3)).first() }
+                withTimeout(20_000) { YouTubeChat().live(video.id.drop(3)).take(5).toList() }
             }.getOrNull()
         }
-        assertTrue(message.id.isNotEmpty())
+        events.forEach(::println)
+        assertTrue(events.filterIsInstance<ChatEvent.Added>().any { it.message.text.isNotEmpty() })
+    }
+
+    @Test
+    fun `chat replay follows the video`() = runBlocking {
+        val chat = YouTubeChat()
+        assertTrue(chat.firstContinuation(STREAMED) != null)
+        assertEquals(null, chat.firstContinuation("aqz-KE-bpKQ"))
+        var position = 600_000L
+        val events = mutableListOf<ChatEvent>()
+        withTimeoutOrNull(12_000) {
+            launch {
+                delay(4_000)
+                position = 1_200_000
+            }
+            chat.replay(STREAMED) { position }.collect { events += it }
+        }
+        val restart = events.indexOf(ChatEvent.Restarted)
+        println("Replay: $restart messages, then ${events.size - restart - 1} after the jump")
+        assertTrue(restart > 5 && events.size - restart > 5)
     }
 
     @Test
@@ -75,15 +102,6 @@ class YouTubeLiveTest {
         related.take(3).forEach(::println)
         assertTrue(related.size >= 8)
         assertTrue(related.all { it.channelId.startsWith("yt:UC") && it.title.isNotEmpty() })
-    }
-
-    @Test
-    fun `chat shows real emoji and names channel emoji`() {
-        val message = JSONObject(
-            """{"runs":[{"text":"hi "},{"emoji":{"emojiId":"\uD83E\uDDA2","shortcuts":[":swan:"]}},
-            {"emoji":{"emojiId":"UC1/x","shortcuts":[":_wave:"],"isCustomEmoji":true}}]}""",
-        )
-        assertEquals("hi \uD83E\uDDA2:_wave:", YouTubeChat().runs(message))
     }
 
     @Test
@@ -99,6 +117,8 @@ class YouTubeLiveTest {
     }
 
     private companion object {
+        /** A NASA broadcast that YouTube keeps the chat of. */
+        const val STREAMED = "Mx-Z-yyhORk"
         const val FIRESHIP = "yt:UCsBjURrPoezykLs9EqgamOA"
     }
 }

@@ -45,6 +45,10 @@ class SyncWorker(context: Context, parameters: WorkerParameters) :
         val state = app.account.state.value
         val isDue = state.syncedAt?.let { it < Instant.now().minus(Duration.ofHours(20)) } ?: true
         if (state.connected && isDue) app.account.sync()
+        val rumble = app.rumble.state.value
+        val isRumbleDue =
+            rumble.syncedAt?.let { it < Instant.now().minus(Duration.ofHours(20)) } ?: true
+        if (rumble.signedIn && isRumbleDue && app.settings.rumble.value) app.rumble.sync()
         app.library.refreshSubscriptions(Duration.ofHours(1))
         app.library.discover()
         return Result.success()

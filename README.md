@@ -2,13 +2,14 @@
 
 # Bowerbird
 
-A personal Android app for watching YouTube, and later Rumble, with a feed that adapts to what
+A personal Android app for watching YouTube and Rumble, with a feed that adapts to what
 you actually watch and is never flooded by a single channel.
 
 Bowerbird is for sideloading. It is not on any app store, has no server, and keeps your
 history on your phone. It is named after the bird that collects things it likes.
 
-> **Status: early development.** The YouTube part is usable. Rumble is still to come. See [Status](#status).
+> **Status: early development.** Everything planned is built, but not all of it has been used
+> much yet. See [Status](#status).
 
 ## Features
 
@@ -17,31 +18,42 @@ history on your phone. It is named after the bird that collects things it likes.
 - **New to you:** recommendations from channels you don't subscribe to, found through videos
   you enjoyed.
 - **Subscriptions:** a plain chronological list, with no algorithm.
+- **Live:** what your channels are streaming now, and popular streams from both sites.
+- **Live chat** with channel emotes. Messages that moderators remove disappear here too. You can
+  write yourself, hide people or words, and read the recorded chat of past YouTube streams.
+- **YouTube and Rumble** in the same feeds. Rumble can be turned off.
 - **Search, channel pages and history.** You can remove single videos or everything.
-- **Live streams** with live chat.
 - **Background playback** with the screen off, picture-in-picture, and a mini-player.
 - **Why am I seeing this?** shows the real numbers behind every recommendation.
 - Settings for how much of For you comes from new channels, for hiding Shorts, and for pausing
   the watch history.
 - Up to 1080p, with separate limits for Wi-Fi and mobile data in the settings.
-- Opens YouTube links that you tap or share.
+- Opens YouTube and Rumble links that you tap or share.
 - **Connect YouTube** to copy your subscriptions and likes once a day, from the channel you
   choose. Or import subscriptions from Google Takeout, NewPipe or PipePipe.
 
-Bowerbird only reads from your YouTube account. Subscribing in the app doesn't change it, and
-videos are played without it.
+- **Sign in to Rumble** on Rumble's own page to copy the channels you follow.
+- **Backup** of subscriptions, history and settings to a file, without any sign-ins.
+- **Update check** that only installs files signed with the same key as the app you have.
+
+The only thing Bowerbird ever changes at YouTube or Rumble is adding the chat messages you write.
+Subscribing in the app doesn't change your account, and videos are played without it.
 
 ## Status
 
-Tested on a Galaxy S22+ with Android 16 on December 27, 2026. Everything under
-[Features](#features) works there, except that importing from a file
-has only been tested on a computer. It has not had long-term use yet.
+The YouTube feeds, playback, background playback and account sync were tested on a Galaxy S22+ with
+Android 16 on December 27, 2026. Live, Rumble, backup, the error screen and the update check were
+tested on an emulator with Android 14 on the same day.
 
-Still to come:
+Not tried in the app yet:
 
-- Sending chat messages, and a list of live streams
-- Rumble in the app. Playing its live streams and reading its chat already worked in a test
-- Backup and an update check
+- Sending chat messages, on either site
+- Signing in to Rumble and copying the channels you follow. Reading that list is based on how
+  Rumble's other lists look
+- YouTube's live chat with its new look, and its recorded chats. Reading both works in tests on a
+  computer
+- Importing from a file on a phone
+- Long-term use
 
 ## How it works
 
@@ -54,7 +66,7 @@ Still to come:
 | `:core:recommend` | Recommendation engine, plain Kotlin with no Android or network code |
 | `:source:api` | The interface that every video source implements |
 | `:source:youtube` | YouTube search, channels, streams and live chat |
-| `:source:rumble` | Rumble streams and live chat, not connected to the app yet |
+| `:source:rumble` | Rumble pages, streams, live chat and sign-in |
 | `third_party/PipePipeExtractor` | YouTube page parsing, as a git submodule |
 
 **YouTube** is played through SABR, the streaming protocol YouTube's own players use. The
@@ -63,8 +75,15 @@ The player side was ported from ExoPlayer 2 to Media3. YouTube's player JavaScri
 WebView on the phone, not on anyone's server. If SABR fails, the app falls back to direct
 stream addresses.
 
-**Rumble** pages and chat are read with ordinary requests. Stream addresses are requested from
-inside a real rumble.com page in a WebView when Rumble refuses ordinary requests.
+**Rumble** pages, stream addresses and chat are read with ordinary requests, without your
+account. Rumble answers some pages, such as search, only to browsers. Those are requested from
+inside a real rumble.com page in a WebView. If Rumble wants to check that you're not a robot, the
+app shows you its page. Rumble's own suggestions can't be read, so related videos come from the
+same category.
+
+**Chat:** YouTube's chat is read without your account. Messages you write go through YouTube's
+official interface, which allows each app a limited number of requests per day, shared by everyone
+who uses the same build.
 
 **Recommendations** are computed on the phone. Each video is scored on how much you enjoy its
 channel and topics, how fresh it is, and a few smaller signals. The feed is then built one video
@@ -134,18 +153,21 @@ secret. Git ignores that file. Everything else works without it.
    ./gradlew :app:assembleRelease
    ```
 
+The update check reads `release.json` from the website: `versionCode`, `versionName`, `url`,
+`sha256` and `notes`. The address is in `Updates.kt`. If you build your own version, change it.
+
 Keep a backup of the key and its password. Without them you can't update an installed app.
 
 ### Tests
 
 ```sh
-./gradlew :core:recommend:test :core:data:testDebugUnitTest
+./gradlew :core:recommend:test testDebugUnitTest
 ```
 
-These tests talk to the real YouTube, and quickly show whether it changed something:
+These tests talk to the real YouTube and Rumble, and quickly show whether they changed something:
 
 ```sh
-./gradlew :source:youtube:testDebugUnitTest -Plive
+./gradlew :source:youtube:testDebugUnitTest :source:rumble:testDebugUnitTest -Plive
 ```
 
 To open a video from a computer, without sound in debug builds:

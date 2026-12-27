@@ -32,10 +32,32 @@ data class Channel(
 data class ChatMessage(
     val id: String,
     val author: String,
-    val text: String,
+    val parts: List<ChatPart>,
+    val authorId: String = "",
+    val role: ChatRole = ChatRole.VIEWER,
     /** Formatted amount, such as "$5.00", for paid messages. */
     val paidAmount: String? = null,
-)
+) {
+    val text: String get() = parts.joinToString("") { it.text }
+}
+
+/** A piece of a chat message. With an [imageUrl], the picture is shown instead of the text. */
+data class ChatPart(val text: String, val imageUrl: String? = null)
+
+enum class ChatRole { VIEWER, MEMBER, MODERATOR, OWNER }
+
+/** Something that happened in a chat. */
+sealed interface ChatEvent {
+    data class Added(val message: ChatMessage) : ChatEvent
+
+    /** Taken away by its author or a moderator. */
+    data class Removed(val messageId: String) : ChatEvent
+
+    data class AuthorRemoved(val authorId: String) : ChatEvent
+
+    /** The user jumped to another moment of a recorded chat, so what is shown no longer fits. */
+    data object Restarted : ChatEvent
+}
 
 /** One time the user watched, or explicitly reacted to, a video. */
 data class WatchEvent(

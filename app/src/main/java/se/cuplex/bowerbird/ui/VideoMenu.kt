@@ -72,28 +72,28 @@ internal fun VideoMenu(target: MenuTarget, actions: MenuActions, onDismiss: () -
                 return@Column
             }
             if (target.recommendation != null) {
-                Item(R.drawable.ic_info, "Why am I seeing this?") { explaining = true }
+                MenuItem(R.drawable.ic_info, "Why am I seeing this?") { explaining = true }
             }
-            Item(R.drawable.ic_subscriptions, "Go to ${video.channelName}", run { actions.openChannel(video) })
-            Item(R.drawable.ic_share, "Share", run { actions.share(video) })
+            MenuItem(R.drawable.ic_subscriptions, "Go to ${video.channelName}", run { actions.openChannel(video) })
+            MenuItem(R.drawable.ic_share, "Share", run { actions.share(video) })
             target.onRemoveFromHistory?.let {
-                Item(R.drawable.ic_delete, "Remove from history", run(it))
+                MenuItem(R.drawable.ic_delete, "Remove from history", run(it))
             }
-            Item(
+            MenuItem(
                 R.drawable.ic_close, "Not interested",
                 run { actions.react(video, Reaction.NOT_INTERESTED) },
             )
-            Item(
+            MenuItem(
                 R.drawable.ic_less, "Hide ${video.channelName} for 30 days",
                 run { actions.react(video, Reaction.LESS_FROM_CHANNEL) },
             )
-            Item(R.drawable.ic_block, "Block ${video.channelName}", run { actions.block(video) })
+            MenuItem(R.drawable.ic_block, "Block ${video.channelName}", run { actions.block(video) })
         }
     }
 }
 
 @Composable
-private fun Item(icon: Int, text: String, onClick: () -> Unit) = ListItem(
+internal fun MenuItem(icon: Int, text: String, onClick: () -> Unit) = ListItem(
     headlineContent = { Text(text, maxLines = 1, overflow = TextOverflow.Ellipsis) },
     leadingContent = { Icon(painterResource(icon), null) },
     colors = ListItemDefaults.colors(containerColor = Color.Transparent),

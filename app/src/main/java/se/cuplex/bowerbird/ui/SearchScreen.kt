@@ -44,16 +44,24 @@ import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import se.cuplex.bowerbird.R
 import se.cuplex.bowerbird.model.Channel
 import se.cuplex.bowerbird.source.SearchResult
+import se.cuplex.bowerbird.source.VideoSource
 
 @Composable
 internal fun SearchScreen(
     model: SearchViewModel,
+    sources: List<VideoSource>,
+    onCheck: () -> Unit,
     subscribed: Set<String>,
     onSubscribed: (Channel, Boolean) -> Unit,
     actions: VideoActions,
     padding: PaddingValues,
 ) {
     val state by model.state.collectAsStateWithLifecycle()
+    val source by model.source.collectAsStateWithLifecycle()
+    // The chosen site can be turned off in the settings.
+    LaunchedEffect(sources) {
+        if (sources.none { it.id == source.id }) model.choose(sources.first())
+    }
     val focus = LocalFocusManager.current
     val keyboard = LocalSoftwareKeyboardController.current
     val field = remember { FocusRequester() }
@@ -70,7 +78,7 @@ internal fun SearchScreen(
             state.query, model::type,
             Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 8.dp)
                 .focusRequester(field).onFocusChanged { typing = it.isFocused },
-            placeholder = { Text("Search YouTube") },
+            placeholder = { Text("Search ${source.name}") },
             leadingIcon = { Icon(painterResource(R.drawable.ic_search), null) },
             trailingIcon = {
                 if (state.query.isNotEmpty()) {
@@ -91,6 +99,11 @@ internal fun SearchScreen(
             keyboardOptions = KeyboardOptions(imeAction = ImeAction.Search),
             keyboardActions = KeyboardActions { submit(state.query) },
         )
+        if (sources.size > 1) {
+            SourceChips(sources, source.id, all = null) { id ->
+                sources.find { it.id == id }?.let(model::choose)
+            }
+        }
         val results = state.results
         when {
             typing && state.suggestions.isNotEmpty() -> LazyColumn {
@@ -103,6 +116,12 @@ internal fun SearchScreen(
                 }
             }
             results == null -> Unit
+            results.isEmpty() && state.needsCheck -> Message(
+                "Rumble wants to check something",
+                "It asks whether you're a robot before it answers. Open its page, do what it " +
+                    "asks, then come back and search again.",
+                action = "Open Rumble", onAction = onCheck,
+            )
             results.isEmpty() && state.error != null -> Message(
                 "The search failed", state.error!!,
                 action = "Try again", onAction = { submit(state.query) },

@@ -1,0 +1,47 @@
+package se.cuplex.bowerbird.data
+
+import org.json.JSONException
+import org.json.JSONObject
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertThrows
+import org.junit.Test
+import se.cuplex.bowerbird.model.Reaction
+import se.cuplex.bowerbird.recommend.Feature
+import java.time.Instant
+
+class BackupTest {
+    private val at = Instant.ofEpochMilli(1_766_000_000_000)
+
+    @Test
+    fun `everything comes back the way it was`() {
+        val channels = listOf(
+            ChannelRow("yt:a", "Ann \"A\"", "https://a", 12, at),
+            ChannelRow("rb:c/b", "Bo", null, null, null, isBlocked = true),
+        )
+        val video = VideoRow(
+            "yt:v", "yt:a", "Ann", "Tïtle 🦢", at, 60, listOf("one", "two"), "Music", 5,
+            isLive = false, isShort = true, thumbnailUrl = null, updatedAt = at,
+            discoveredAt = null,
+        )
+        val events = listOf(
+            EventRow(0, "yt:v", at, 30, Reaction.NONE), EventRow(0, "yt:v", at, null, Reaction.LIKED),
+        )
+        val positions = listOf(PositionRow("yt:v", 12_000, at))
+        val impressions = listOf(
+            ImpressionRow(0, "yt:v", "yt:a", at, 3, mapOf(Feature.entries.first() to 0.5)),
+            ImpressionRow(0, "yt:v", "yt:a", at),
+        )
+        val text = Backup(channels, listOf(video), events, positions, impressions).toJson().toString()
+        val back = Backup.read(JSONObject(text))
+        assertEquals(channels, back.channels)
+        assertEquals(video, back.videos.single().copy(updatedAt = at))
+        assertEquals(events, back.events)
+        assertEquals(positions, back.positions)
+        assertEquals(impressions, back.impressions)
+    }
+
+    @Test
+    fun `an unrelated file is refused`() {
+        assertThrows(JSONException::class.java) { Backup.read(JSONObject("{}")) }
+    }
+}
