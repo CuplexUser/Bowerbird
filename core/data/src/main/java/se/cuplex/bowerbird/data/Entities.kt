@@ -2,6 +2,7 @@ package se.cuplex.bowerbird.data
 
 import androidx.room.Embedded
 import androidx.room.Entity
+import androidx.room.ForeignKey
 import androidx.room.Index
 import androidx.room.PrimaryKey
 import androidx.room.TypeConverter
@@ -51,6 +52,34 @@ data class ChannelRow(
 ) {
     fun toChannel() = Channel(id, name, avatarUrl, subscriberCount)
 }
+
+@Entity(tableName = "playlists")
+data class PlaylistRow(
+    @PrimaryKey(autoGenerate = true) val id: Long = 0,
+    val name: String,
+    val createdAt: Instant,
+    /** Where it was imported from, to recognize it the next time. */
+    val importedFrom: String? = null,
+)
+
+@Entity(
+    tableName = "playlist_items",
+    primaryKeys = ["playlistId", "videoId"],
+    foreignKeys = [
+        ForeignKey(
+            entity = PlaylistRow::class, parentColumns = ["id"], childColumns = ["playlistId"],
+            onDelete = ForeignKey.CASCADE,
+        ),
+    ],
+    indices = [Index("videoId")],
+)
+data class PlaylistItemRow(val playlistId: Long, val videoId: String, val position: Int)
+
+internal data class SubscriptionRow(
+    @Embedded val channel: ChannelRow,
+    val newestAt: Instant?,
+    val watched: Int,
+)
 
 /** One viewing, or one explicit reaction. */
 @Entity(tableName = "events", indices = [Index("videoId"), Index("at")])

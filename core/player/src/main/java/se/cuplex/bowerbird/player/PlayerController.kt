@@ -4,6 +4,7 @@ import android.content.ComponentName
 import android.content.Context
 import android.net.ConnectivityManager
 import android.net.NetworkCapabilities
+import android.os.PowerManager
 import android.util.Log
 import androidx.media3.common.AudioAttributes
 import androidx.media3.common.C
@@ -11,6 +12,7 @@ import androidx.media3.common.PlaybackException
 import androidx.media3.common.Player
 import androidx.media3.common.util.UnstableApi
 import androidx.media3.exoplayer.ExoPlayer
+import androidx.media3.exoplayer.hls.HlsMediaSource
 import androidx.media3.session.MediaController
 import androidx.media3.session.SessionToken
 import com.google.common.util.concurrent.ListenableFuture
@@ -37,6 +39,12 @@ data class NowPlaying(
     val error: String? = null,
 )
 
+/** Videos that play one after another, and which one it is now. */
+data class Queue(val name: String, val videos: List<Video>, val index: Int) {
+    val next: Video? get() = videos.getOrNull(index + 1)
+    val previous: Video? get() = videos.getOrNull(index - 1)
+}
+
 /** Hears what is being watched, to keep the history. Called on the main thread. */
 interface WatchListener {
     suspend fun resumePosition(video: Video): Long?
@@ -56,7 +64,21 @@ class PlayerController(
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.Main.immediate)
     private val _state = MutableStateFlow<NowPlaying?>(null)
     val state: StateFlow<NowPlaying?> = _state.asStateFlow()
+    private val _queue = MutableStateFlow<Queue?>(null)
+    val queue: StateFlow<Queue?> = _queue.asStateFlow()
+    private var failedInARow = 0
 
+    /** Where to go when a video in the queue can't be played: 1 for on, -1 for back. */
+    private var direction = 1
+    private val awake = context.getSystemService(PowerManager::class.java)
+        .newWakeLock(PowerManager.PARTIAL_WAKE_LOCK, "Bowerbird:next").apply { setReferenceCounted(false) }
+
+    private val _listening = MutableStateFlow(false)
+    val listening: StateFlow<Boolean> = _listening.asStateFlow()
+
+    private var visible = false
+    private var height = Int.MAX_VALUE
+    private var hiding: Job? = null
     private var controller: ListenableFuture<MediaController>? = null
     private var loading: Job? = null
     private var attempt = 0
@@ -83,7 +105,10 @@ class PlayerController(
             override fun onIsPlayingChanged(isPlaying: Boolean) = report()
 
             override fun onPlaybackStateChanged(playbackState: Int) {
-                if (playbackState == Player.STATE_ENDED) report()
+                if (playbackState == Player.STATE_ENDED) {
+                    report()
+                    skip(1)
+                }
             }
         })
         scope.launch {
@@ -98,16 +123,46 @@ class PlayerController(
     }
 
     fun play(video: Video) {
+        _queue.value = null
+        start(video)
+    }
+
+    /** Plays [videos] from the one at [index] to the end. */
+    fun playAll(name: String, videos: List<Video>, index: Int) {
+        _queue.value = Queue(name, videos, index)
+        direction = 1
+        failedInARow = 0
+        start(videos[index])
+    }
+
+    /** Goes to another video in the queue. Returns false if there is none. */
+    fun skip(step: Int): Boolean {
+        val queue = _queue.value ?: return false
+        val video = queue.videos.getOrNull(queue.index + step) ?: return false
+        // With the screen off, the phone may fall asleep before the next video has loaded.
+        awake.acquire(LOADING_MS)
+        direction = step
+        _queue.value = queue.copy(index = queue.index + step)
+        change(video, keepSession = true)
+        return true
+    }
+
+    private fun start(video: Video) {
         val current = _state.value
         if (current?.video?.id == video.id && current.error == null) {
+            if (player.playbackState == Player.STATE_ENDED) player.seekTo(0)
             player.play()
             return
         }
+        change(video, keepSession = false)
+    }
+
+    private fun change(video: Video, keepSession: Boolean) {
         report()
         watchedMs = 0
         attempt = 0
         refreshed = false
-        load(video, startMs = null)
+        load(video, startMs = null, keepSession)
     }
 
     fun retry() {
@@ -121,6 +176,7 @@ class PlayerController(
     fun close() {
         report()
         loading?.cancel()
+        _queue.value = null
         _state.value = null
         player.stop()
         player.clearMediaItems()
@@ -128,23 +184,61 @@ class PlayerController(
         controller = null
     }
 
-    /** Off while nothing shows the picture, which saves data and battery. */
-    fun setVideoEnabled(enabled: Boolean) {
-        player.trackSelectionParameters = player.trackSelectionParameters.buildUpon()
-            .setTrackTypeDisabled(C.TRACK_TYPE_VIDEO, !enabled).build()
+    /** Whether anything of the app that shows the picture is on the screen. */
+    fun setVisible(visible: Boolean) {
+        this.visible = visible
+        choosePicture()
     }
 
-    private fun load(video: Video, startMs: Long?) {
+    /** Leaves the picture out, also while the app is open. */
+    fun setListening(on: Boolean) {
+        _listening.value = on
+        choosePicture()
+    }
+
+    /** Without anyone watching, the picture isn't loaded or decoded, which saves data and battery. */
+    private fun choosePicture() {
+        hiding?.cancel()
+        val wanted = visible && !_listening.value
+        // These streams can have the sound inside the picture's files, so the smallest has to do.
+        // Only what is chosen while the picture is still on counts, so that goes first.
+        val inOneFile = _state.value?.opened?.media is HlsMediaSource
+        if (wanted || !inOneFile) {
+            setPicture(on = wanted, height)
+        } else {
+            setPicture(on = true, 1)
+            hiding = scope.launch {
+                // In the middle of loading, a change would make it start over.
+                do delay(SWITCH_MS) while (player.playbackState != Player.STATE_READY)
+                setPicture(on = false, 1)
+            }
+        }
+    }
+
+    /** When everything is larger than [maxHeight], the player takes the smallest. */
+    private fun setPicture(on: Boolean, maxHeight: Int) {
+        player.trackSelectionParameters = player.trackSelectionParameters.buildUpon()
+            .setMaxVideoSize(Int.MAX_VALUE, maxHeight)
+            .setTrackTypeDisabled(C.TRACK_TYPE_VIDEO, !on).build()
+    }
+
+    /**
+     * With [keepSession], the old video stays until the new one is there. Without any video, the
+     * notification would go away, and Android doesn't let it come back from the background.
+     */
+    private fun load(video: Video, startMs: Long?, keepSession: Boolean = false) {
         loading?.cancel()
-        player.stop()
-        player.clearMediaItems()
+        if (keepSession) {
+            player.pause()
+        } else {
+            player.stop()
+            player.clearMediaItems()
+        }
         _state.value = NowPlaying(video)
         watchedMsAtLoad = watchedMs
         val source = sources.getValue(sourceOf(video.id))
         val maxHeight = maxHeight(isOnMobileData())
-        // Live streams bring all sizes in one, so the limit has to be given to the player too.
-        player.trackSelectionParameters = player.trackSelectionParameters.buildUpon()
-            .setMaxVideoSize(Int.MAX_VALUE, maxHeight).build()
+        height = maxHeight
         loading = scope.launch {
             var failure: Exception? = null
             while (true) {
@@ -160,11 +254,16 @@ class PlayerController(
                 }
                 if (opened == null) {
                     fail(failure)
+                    // One video that is gone shouldn't end the music, but without a network or
+                    // when a site refuses everything, going on would only lose the place.
+                    if (isOnline() && ++failedInARow <= 2) skip(direction)
                     return@launch
                 }
                 val start = startMs ?: listener.resumePosition(video)
                 Log.i(TAG, "playing ${video.id} with ${opened.streamLabel} from ${start ?: 0} ms")
                 _state.value = NowPlaying(opened.video, opened)
+                // Live streams bring all sizes in one, so the player has to know the limit too.
+                choosePicture()
                 if (startMs == null) listener.onOpened(opened)
                 if (opened.video.isLive || start == null) {
                     player.setMediaSource(opened.media)
@@ -173,11 +272,15 @@ class PlayerController(
                 }
                 player.prepare()
                 player.play()
+                failedInARow = 0
                 connectService()
                 return@launch
             }
         }
     }
+
+    private fun isOnline() =
+        context.getSystemService(ConnectivityManager::class.java).activeNetwork != null
 
     private fun isOnMobileData(): Boolean {
         val manager = context.getSystemService(ConnectivityManager::class.java)
@@ -238,7 +341,9 @@ class PlayerController(
 
     private companion object {
         const val TAG = "BowerbirdPlayer"
+        const val LOADING_MS = 60_000L
         const val TICK_MS = 1_000L
+        const val SWITCH_MS = 1_500L
         const val WORKED_FOR_MS = 30_000L
     }
 }

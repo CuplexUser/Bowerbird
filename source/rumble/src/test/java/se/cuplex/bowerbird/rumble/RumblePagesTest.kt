@@ -109,6 +109,15 @@ class RumblePagesTest {
     }
 
     @Test
+    fun `an empty chat says so`() {
+        val empty = JSONObject("""{"type":"init","data":{"messages":[]}}""")
+        assertEquals(
+            listOf(ChatEvent.Restarted),
+            RumbleChat(OkHttpClient(), "1", "c/Ann", emptyMap()).events(empty),
+        )
+    }
+
+    @Test
     fun `chat shows roles, emotes and paid messages, and takes messages away`() {
         val chat = RumbleChat(OkHttpClient(), "1", "c/Ann", mapOf("wave" to "https://a/w.png"))
         val events = chat.events(

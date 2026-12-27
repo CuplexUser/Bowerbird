@@ -53,6 +53,26 @@ class YouTubeAccount {
         return videos(token, likedAt.keys).map { it to likedAt.getValue(it.id.drop(3)) }
     }
 
+    /** IDs and names of the playlists that the user made, with the plain IDs of their videos. */
+    suspend fun playlists(token: String): List<Triple<String, String, List<String>>> {
+        val names = LinkedHashMap<String, String>()
+        val url = "$API/playlists?part=snippet&mine=true&maxResults=$PAGE".toHttpUrl()
+        forEachItem(url, token, limit = Int.MAX_VALUE) { item ->
+            item.getString("id")?.let {
+                names[it] = item.getObject("snippet")?.getString("title").orEmpty()
+            }
+        }
+        return names.map { (id, name) ->
+            val videos = ArrayList<String>()
+            val items = "$API/playlistItems?part=contentDetails&maxResults=$PAGE".toHttpUrl()
+                .newBuilder().addQueryParameter("playlistId", id).build()
+            forEachItem(items, token, limit = Int.MAX_VALUE) { item ->
+                item.getObject("contentDetails")?.getString("videoId")?.let(videos::add)
+            }
+            Triple(id, name, videos)
+        }
+    }
+
     /** Full details, by plain YouTube ID. Deleted and private videos are left out. */
     suspend fun videos(token: String, ids: Collection<String>): List<Video> =
         ids.distinct().chunked(PAGE).flatMap { batch ->

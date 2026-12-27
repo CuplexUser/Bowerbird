@@ -20,4 +20,5 @@ dependencies {
     api(project(":source:api"))
     api(libs.media3.session)
     implementation(libs.androidx.core.ktx)
+    implementation(libs.media3.hls)
 }

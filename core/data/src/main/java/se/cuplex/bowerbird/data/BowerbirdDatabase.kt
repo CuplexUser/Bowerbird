@@ -19,10 +19,10 @@ import java.time.Instant
 @Database(
     entities = [
         VideoRow::class, ChannelRow::class, EventRow::class, ImpressionRow::class,
-        PositionRow::class, SeedRow::class,
+        PositionRow::class, SeedRow::class, PlaylistRow::class, PlaylistItemRow::class,
     ],
-    version = 2,
-    autoMigrations = [AutoMigration(from = 1, to = 2)],
+    version = 3,
+    autoMigrations = [AutoMigration(from = 1, to = 2), AutoMigration(from = 2, to = 3)],
 )
 @TypeConverters(Converters::class)
 internal abstract class BowerbirdDatabase : RoomDatabase() {
@@ -167,6 +167,18 @@ internal abstract class LibraryDao {
     @Query("SELECT * FROM channels WHERE subscribedAt IS NOT NULL ORDER BY name COLLATE NOCASE")
     abstract fun subscriptions(): Flow<List<ChannelRow>>
 
+    /** Planned videos have a date in the future, and a tap by mistake is not watching. */
+    @Query(
+        """SELECT c.*,
+        (SELECT MAX(v.publishedAt) FROM videos v WHERE v.channelId = c.id
+            AND v.publishedAt <= CAST(strftime('%s', 'now') AS INTEGER) * 1000) AS newestAt,
+        (SELECT COUNT(DISTINCT e.videoId) FROM events e JOIN videos w ON w.id = e.videoId
+            WHERE w.channelId = c.id AND e.reaction = 'NONE' AND e.at > :watchedSince
+            AND (e.watchedSeconds IS NULL OR e.watchedSeconds >= 30)) AS watched
+        FROM channels c WHERE c.subscribedAt IS NOT NULL""",
+    )
+    abstract fun subscriptionDetails(watchedSince: Instant): Flow<List<SubscriptionRow>>
+
     @Query("SELECT id FROM channels WHERE isBlocked")
     abstract suspend fun blockedChannels(): List<String>
 
@@ -248,6 +260,79 @@ internal abstract class LibraryDao {
     @Query("DELETE FROM positions")
     abstract suspend fun deleteAllPositions()
 
+    // Playlists
+
+    @Query(
+        """SELECT p.id, p.name, COUNT(i.videoId) AS count,
+        (SELECT v.thumbnailUrl FROM playlist_items f JOIN videos v ON v.id = f.videoId
+            WHERE f.playlistId = p.id ORDER BY f.position LIMIT 1) AS thumbnailUrl
+        FROM playlists p LEFT JOIN playlist_items i ON i.playlistId = p.id
+        GROUP BY p.id ORDER BY p.name COLLATE NOCASE""",
+    )
+    abstract fun playlists(): Flow<List<Playlist>>
+
+    @Query(
+        """SELECT v.* FROM playlist_items i JOIN videos v ON v.id = i.videoId
+        WHERE i.playlistId = :id ORDER BY i.position""",
+    )
+    abstract fun playlistVideos(id: Long): Flow<List<VideoRow>>
+
+    @Query("SELECT playlistId FROM playlist_items WHERE videoId = :videoId")
+    abstract fun playlistsWith(videoId: String): Flow<List<Long>>
+
+    @Insert
+    abstract suspend fun addPlaylist(playlist: PlaylistRow): Long
+
+    @Query("UPDATE playlists SET name = :name WHERE id = :id")
+    abstract suspend fun renamePlaylist(id: Long, name: String)
+
+    @Query("DELETE FROM playlists WHERE id = :id")
+    abstract suspend fun deletePlaylist(id: Long)
+
+    @Query("DELETE FROM playlist_items WHERE playlistId = :id AND videoId = :videoId")
+    abstract suspend fun removeFromPlaylist(id: Long, videoId: String)
+
+    /** Adds the videos to the end, without those that are in it already. */
+    @Transaction
+    open suspend fun addToPlaylist(id: Long, videoIds: List<String>) {
+        val start = (lastPosition(id) ?: -1) + 1
+        addPlaylistItems(
+            videoIds.mapIndexed { index, videoId -> PlaylistItemRow(id, videoId, start + index) },
+        )
+    }
+
+    /** Returns how many playlists are new here. */
+    @Transaction
+    open suspend fun importPlaylists(playlists: List<ForeignPlaylist>): Int {
+        val known = allPlaylists().associateBy { it.importedFrom }
+        var added = 0
+        playlists.forEach { new ->
+            val id = known[new.id]?.id ?: addPlaylist(
+                PlaylistRow(name = new.name, createdAt = Instant.now(), importedFrom = new.id),
+            ).also { added++ }
+            addToPlaylist(id, new.videos.map { it.id })
+        }
+        return added
+    }
+
+    @Query("SELECT MAX(position) FROM playlist_items WHERE playlistId = :id")
+    protected abstract suspend fun lastPosition(id: Long): Int?
+
+    @Insert(onConflict = OnConflictStrategy.IGNORE)
+    protected abstract suspend fun addPlaylistItems(items: List<PlaylistItemRow>)
+
+    @Query("SELECT * FROM playlists")
+    abstract suspend fun allPlaylists(): List<PlaylistRow>
+
+    @Query("SELECT * FROM playlist_items ORDER BY playlistId, position")
+    abstract suspend fun allPlaylistItems(): List<PlaylistItemRow>
+
+    @Insert
+    protected abstract suspend fun addPlaylists(playlists: List<PlaylistRow>)
+
+    @Query("DELETE FROM playlists")
+    protected abstract suspend fun deleteAllPlaylists()
+
     // Backup
 
     @Transaction
@@ -258,11 +343,14 @@ internal abstract class LibraryDao {
         deleteAllSeeds()
         deleteAllDiscoveries()
         deleteAllChannels()
+        deleteAllPlaylists()
         backup.videos.chunked(500).forEach { addUnknownVideos(it) }
         saveChannels(backup.channels)
         addEvents(backup.events)
         addImpressions(backup.impressions)
         backup.positions.forEach { savePosition(it) }
+        addPlaylists(backup.playlists)
+        addPlaylistItems(backup.playlistItems)
     }
 
     @Query("DELETE FROM channels")
@@ -276,7 +364,8 @@ internal abstract class LibraryDao {
     /** Watched videos stay, because the history needs their titles and topics. */
     @Query(
         """DELETE FROM videos WHERE updatedAt < :before
-        AND id NOT IN (SELECT videoId FROM events)""",
+        AND id NOT IN (SELECT videoId FROM events)
+        AND id NOT IN (SELECT videoId FROM playlist_items)""",
     )
     abstract suspend fun pruneVideos(before: Instant)
 }

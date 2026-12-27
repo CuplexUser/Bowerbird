@@ -37,18 +37,19 @@ internal class RumbleChat(
         while (true) {
             val before = seen.size
             try {
-                listen()
+                if (!listen()) return@flow
             } catch (e: IOException) {
                 if (failures >= MAX_FAILURES) throw e
             }
-            // Connections break now and then. After the stream has ended, nothing new comes.
+            // Connections break now and then.
             if (seen.size > before) failures = 0
             if (++failures > MAX_FAILURES) return@flow
             delay(1_500L * failures)
         }
     }.flowOn(Dispatchers.IO)
 
-    private suspend fun FlowCollector<ChatEvent>.listen() {
+    /** Returns false when there is no chat, or none anymore. */
+    private suspend fun FlowCollector<ChatEvent>.listen(): Boolean {
         val request = Request.Builder().url("$API/$chatId/stream")
             .header("Accept", "text/event-stream").build()
         val call = client.newCall(request)
@@ -56,18 +57,19 @@ internal class RumbleChat(
         val ending = currentCoroutineContext().job.invokeOnCompletion { call.cancel() }
         try {
             call.execute().use { response ->
-                if (response.code == 204) return
+                if (response.code == 204) return false
                 if (!response.isSuccessful) {
                     throw IOException("The chat answered with error ${response.code}")
                 }
                 val source = response.body.source()
                 while (true) {
-                    val line = source.readUtf8Line() ?: return
+                    val line = source.readUtf8Line() ?: break
                     if (line.startsWith("data:")) {
                         events(JSONObject(line.substring(5))).forEach { emit(it) }
                     }
                 }
             }
+            return true
         } finally {
             ending.dispose()
         }
@@ -82,7 +84,12 @@ internal class RumbleChat(
         data.optJSONArray("channels").objects().forEach {
             channels[it.optString("id")] = it.optString("username") to it.optString("link")
         }
-        return when (event.optString("type")) {
+        val type = event.optString("type")
+        // Without this, an empty chat would look like one that is still loading.
+        if (type == "init" && seen.isEmpty() && data.optJSONArray("messages").objects().none()) {
+            return listOf(ChatEvent.Restarted)
+        }
+        return when (type) {
             "init", "messages" -> data.optJSONArray("messages").objects()
                 .filter { seen.add(it.optString("id")) }.map { ChatEvent.Added(message(it)) }
             "delete_messages" ->

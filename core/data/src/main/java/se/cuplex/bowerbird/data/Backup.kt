@@ -12,6 +12,8 @@ internal class Backup(
     val events: List<EventRow>,
     val positions: List<PositionRow>,
     val impressions: List<ImpressionRow>,
+    val playlists: List<PlaylistRow>,
+    val playlistItems: List<PlaylistItemRow>,
 ) {
     fun toJson(): JSONObject = JSONObject()
         .put(
@@ -55,11 +57,28 @@ internal class Backup(
                     .putOpt("features", Converters().featuresToText(it.features))
             },
         )
+        .put(
+            "playlists",
+            playlists.toArray { playlist ->
+                put("id", playlist.id).put("name", playlist.name)
+                    .put("at", playlist.createdAt.toEpochMilli())
+                    .putOpt("from", playlist.importedFrom)
+                    .put(
+                        "videos",
+                        JSONArray(
+                            playlistItems.filter { it.playlistId == playlist.id }
+                                .map { it.videoId },
+                        ),
+                    )
+            },
+        )
 
     companion object {
         /** Throws a JSONException if anything that matters is missing. */
         fun read(saved: JSONObject): Backup {
             val now = Instant.now()
+            // Backups from before version 0.2.2 have none.
+            val playlists = if (saved.has("playlists")) saved.rows("playlists") { this } else emptyList()
             return Backup(
                 saved.rows("channels") {
                     ChannelRow(
@@ -95,6 +114,18 @@ internal class Backup(
                         Instant.ofEpochMilli(getLong("at")), number("position")?.toInt(),
                         Converters().textToFeatures(text("features")),
                     )
+                },
+                playlists.map {
+                    PlaylistRow(
+                        it.getLong("id"), it.getString("name"),
+                        Instant.ofEpochMilli(it.getLong("at")), it.text("from"),
+                    )
+                },
+                playlists.flatMap {
+                    val videos = it.getJSONArray("videos")
+                    List(videos.length()) { index ->
+                        PlaylistItemRow(it.getLong("id"), videos.getString(index), index)
+                    }
                 },
             )
         }

@@ -1,5 +1,6 @@
 package se.cuplex.bowerbird.data
 
+import org.json.JSONArray
 import org.json.JSONException
 import org.json.JSONObject
 import org.junit.Assert.assertEquals
@@ -31,13 +32,29 @@ class BackupTest {
             ImpressionRow(0, "yt:v", "yt:a", at, 3, mapOf(Feature.entries.first() to 0.5)),
             ImpressionRow(0, "yt:v", "yt:a", at),
         )
-        val text = Backup(channels, listOf(video), events, positions, impressions).toJson().toString()
-        val back = Backup.read(JSONObject(text))
+        val playlists = listOf(
+            PlaylistRow(4, "Mine", at), PlaylistRow(7, "Empty", at, importedFrom = "yt:PL1"),
+        )
+        val items = listOf(PlaylistItemRow(4, "yt:v", 0), PlaylistItemRow(4, "yt:w", 1))
+        val saved = Backup(
+            channels, listOf(video), events, positions, impressions, playlists, items,
+        ).toJson()
+        val back = Backup.read(JSONObject(saved.toString()))
+        assertEquals(playlists, back.playlists)
+        assertEquals(items, back.playlistItems)
         assertEquals(channels, back.channels)
         assertEquals(video, back.videos.single().copy(updatedAt = at))
         assertEquals(events, back.events)
         assertEquals(positions, back.positions)
         assertEquals(impressions, back.impressions)
+    }
+
+    @Test
+    fun `a backup from before there were playlists still works`() {
+        val old = JSONObject()
+        listOf("channels", "videos", "events", "positions", "impressions")
+            .forEach { old.put(it, JSONArray()) }
+        assertEquals(emptyList<PlaylistRow>(), Backup.read(old).playlists)
     }
 
     @Test

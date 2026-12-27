@@ -66,9 +66,15 @@ android {
     buildTypes {
         debug {
             applicationIdSuffix = ".debug"
+            // Shrinks a test build like a release, to find out what R8 breaks: -Pr8
+            isMinifyEnabled = project.hasProperty("r8")
+            proguardFiles(getDefaultProguardFile("proguard-android-optimize.txt"), "proguard-rules.pro")
         }
         release {
             signingConfigs.findByName("release")?.let { signingConfig = it }
+            isMinifyEnabled = true
+            isShrinkResources = true
+            proguardFiles(getDefaultProguardFile("proguard-android-optimize.txt"), "proguard-rules.pro")
         }
     }
     compileOptions {

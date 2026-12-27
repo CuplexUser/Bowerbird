@@ -47,6 +47,43 @@ import se.cuplex.bowerbird.source.SearchResult
 import se.cuplex.bowerbird.source.VideoSource
 
 @Composable
+internal fun SearchField(
+    text: String,
+    onChange: (String) -> Unit,
+    placeholder: String,
+    modifier: Modifier = Modifier,
+    onClear: () -> Unit = {},
+    /** Null when the results follow every letter. */
+    onSearch: (() -> Unit)? = null,
+) {
+    val keyboard = LocalSoftwareKeyboardController.current
+    TextField(
+        text, onChange,
+        Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 8.dp).then(modifier),
+        placeholder = { Text(placeholder) },
+        leadingIcon = { Icon(painterResource(R.drawable.ic_search), null) },
+        trailingIcon = {
+            if (text.isNotEmpty()) {
+                IconButton({
+                    onChange("")
+                    onClear()
+                }) { Icon(painterResource(R.drawable.ic_close), "Clear") }
+            }
+        },
+        singleLine = true,
+        shape = CircleShape,
+        colors = TextFieldDefaults.colors(
+            focusedContainerColor = MaterialTheme.colorScheme.surfaceContainerHigh,
+            unfocusedContainerColor = MaterialTheme.colorScheme.surfaceContainerHigh,
+            focusedIndicatorColor = Color.Transparent,
+            unfocusedIndicatorColor = Color.Transparent,
+        ),
+        keyboardOptions = KeyboardOptions(imeAction = ImeAction.Search),
+        keyboardActions = KeyboardActions { if (onSearch == null) keyboard?.hide() else onSearch() },
+    )
+}
+
+@Composable
 internal fun SearchScreen(
     model: SearchViewModel,
     sources: List<VideoSource>,
@@ -74,31 +111,11 @@ internal fun SearchScreen(
     LaunchedEffect(Unit) { if (state.results == null) field.requestFocus() }
 
     Column(Modifier.fillMaxSize().padding(padding)) {
-        TextField(
-            state.query, model::type,
-            Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 8.dp)
-                .focusRequester(field).onFocusChanged { typing = it.isFocused },
-            placeholder = { Text("Search ${source.name}") },
-            leadingIcon = { Icon(painterResource(R.drawable.ic_search), null) },
-            trailingIcon = {
-                if (state.query.isNotEmpty()) {
-                    IconButton({
-                        model.type("")
-                        field.requestFocus()
-                    }) { Icon(painterResource(R.drawable.ic_close), "Clear") }
-                }
-            },
-            singleLine = true,
-            shape = CircleShape,
-            colors = TextFieldDefaults.colors(
-                focusedContainerColor = MaterialTheme.colorScheme.surfaceContainerHigh,
-                unfocusedContainerColor = MaterialTheme.colorScheme.surfaceContainerHigh,
-                focusedIndicatorColor = Color.Transparent,
-                unfocusedIndicatorColor = Color.Transparent,
-            ),
-            keyboardOptions = KeyboardOptions(imeAction = ImeAction.Search),
-            keyboardActions = KeyboardActions { submit(state.query) },
-        )
+        SearchField(
+            state.query, model::type, "Search ${source.name}",
+            Modifier.focusRequester(field).onFocusChanged { typing = it.isFocused },
+            onClear = field::requestFocus,
+        ) { submit(state.query) }
         if (sources.size > 1) {
             SourceChips(sources, source.id, all = null) { id ->
                 sources.find { it.id == id }?.let(model::choose)

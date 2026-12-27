@@ -69,6 +69,11 @@ private enum class Tab(val title: String, val icon: Int) {
 
 private const val HISTORY = "history"
 private const val SETTINGS = "settings"
+private const val CHANNELS = "channels"
+private const val PLAYLISTS = "playlists"
+
+/** Followed by the number of the playlist, and its name on the next line. */
+private const val PLAYLIST = "playlist:"
 private const val RUMBLE_SIGN_IN = "rumble sign-in"
 private const val RUMBLE_CHECK = "rumble check"
 
@@ -94,6 +99,7 @@ internal fun BowerbirdScreen(
     // Pages opened on top of the tabs: one of the names above, or a channel ID and name.
     var pages by rememberSaveable { mutableStateOf(listOf<String>()) }
     var menu by remember { mutableStateOf<MenuTarget?>(null) }
+    var saving by remember { mutableStateOf<Video?>(null) }
     var refreshing by remember { mutableStateOf(false) }
 
     val now by controller.state.collectAsStateWithLifecycle()
@@ -157,6 +163,10 @@ internal fun BowerbirdScreen(
             controller.play(it)
             onPlayerExpanded(true)
         },
+        playAll = { name, videos, index ->
+            controller.playAll(name, videos, index)
+            onPlayerExpanded(true)
+        },
         menu = { menu = it },
         openChannel = openChannel,
         progress = { video ->
@@ -166,6 +176,7 @@ internal fun BowerbirdScreen(
     )
     val menuActions = MenuActions(
         openChannel = { openChannel(Channel(it.channelId, it.channelName)) },
+        save = { saving = it },
         share = share,
         react = { video, reaction ->
             forYou.react(video, reaction)
@@ -232,10 +243,13 @@ internal fun BowerbirdScreen(
                                     null -> tab.title
                                     HISTORY -> "History"
                                     SETTINGS -> "Settings"
+                                    CHANNELS -> "Channels"
+                                    PLAYLISTS -> "Playlists"
                                     RUMBLE_SIGN_IN, RUMBLE_CHECK -> "Rumble"
                                     else -> page.substringAfter('\n')
                                 },
                                 onBack = if (page != null) ({ pages = pages.dropLast(1) }) else null,
+                                onPlaylists = { pages = pages + PLAYLISTS }.takeIf { page == null },
                                 onHistory = { pages = pages + HISTORY }.takeIf { page == null },
                                 onSettings = { pages = pages + SETTINGS }.takeIf { page == null },
                                 onClearHistory = history::clear.takeIf { page == HISTORY },
@@ -280,6 +294,29 @@ internal fun BowerbirdScreen(
                             page == SETTINGS -> SettingsScreen(app, padding) {
                                 pages = pages + RUMBLE_SIGN_IN
                             }
+                            page == CHANNELS -> {
+                                val channels by remember { library.subscriptionDetails() }
+                                    .collectAsStateWithLifecycle(null)
+                                val order by app.settings.channelOrder.collectAsStateWithLifecycle()
+                                ChannelsScreen(
+                                    channels, sources, order, app.settings::setChannelOrder,
+                                    openChannel, padding,
+                                )
+                            }
+                            page == PLAYLISTS -> PlaylistsScreen(
+                                app, { pages = pages + "$PLAYLIST${it.id}\n${it.name}" },
+                                onConnect = { pages = pages + SETTINGS }, padding,
+                            )
+                            page != null && page.startsWith(PLAYLIST) -> {
+                                val id = page.substringBefore('\n').removePrefix(PLAYLIST)
+                                PlaylistScreen(
+                                    id.toLong(), page.substringAfter('\n'), app, actions,
+                                    onRenamed = {
+                                        pages = pages.dropLast(1) + "$PLAYLIST$id\n$it"
+                                    },
+                                    onDeleted = { pages = pages.dropLast(1) }, padding,
+                                )
+                            }
                             page == RUMBLE_SIGN_IN || page == RUMBLE_CHECK -> RumblePage(
                                 app, signIn = page == RUMBLE_SIGN_IN, padding,
                                 onDone = { pages = pages - page },
@@ -296,7 +333,8 @@ internal fun BowerbirdScreen(
                                 )
                             }
                             else -> TabContent(
-                                tab, forYou, newToYou, live, search, subscriptions, app,
+                                tab, forYou, newToYou, live, search, app,
+                                onShowChannels = { pages = pages + CHANNELS },
                                 subscribedIds, setSubscribed, actions, padding, refreshing,
                                 onRefresh = {
                                     scope.launch {
@@ -326,7 +364,8 @@ internal fun BowerbirdScreen(
             val sideways = configuration.orientation == Configuration.ORIENTATION_LANDSCAPE &&
                 configuration.smallestScreenWidthDp < 600
             val playing by rememberIsPlaying(controller)
-            KeepScreenOn(playing)
+            val listening by controller.listening.collectAsStateWithLifecycle()
+            KeepScreenOn(playing && !listening)
             val videoOnly = fullscreen || sideways || inPictureInPicture
             BackHandler { if (videoOnly) onFullscreen(false) else onPlayerExpanded(false) }
             DisposableEffect(videoOnly) {
@@ -346,6 +385,7 @@ internal fun BowerbirdScreen(
                     setLiked = { video, on ->
                         app.scope.launch { library.setLiked(video, on) }
                     },
+                    save = { saving = it },
                     share = share,
                 ),
                 videos = actions,
@@ -366,6 +406,7 @@ internal fun BowerbirdScreen(
         }
     }
     menu?.let { VideoMenu(it, menuActions) { menu = null } }
+    saving?.let { SaveSheet(it, library) { saving = null } }
 }
 
 @Composable
@@ -375,8 +416,8 @@ private fun TabContent(
     newToYou: FeedViewModel,
     live: LiveViewModel,
     search: SearchViewModel,
-    subscriptions: List<Channel>?,
     app: BowerbirdApp,
+    onShowChannels: () -> Unit,
     subscribedIds: Set<String>,
     setSubscribed: (Channel, Boolean) -> Unit,
     actions: VideoActions,
@@ -400,13 +441,15 @@ private fun TabContent(
     Tab.SUBSCRIPTIONS -> {
         val videos by remember { app.library.subscriptionVideos() }
             .collectAsStateWithLifecycle(null)
+        val channels by remember(sources) { app.library.subscriptionDetails() }
+            .collectAsStateWithLifecycle(null)
+        val order by app.settings.channelOrder.collectAsStateWithLifecycle()
         val settings by app.settings.feed.collectAsStateWithLifecycle()
         val shown = remember(videos, settings.hideShorts) {
             videos?.filterNot { settings.hideShorts && it.isShort }
         }
         SubscriptionsScreen(
-            subscriptions?.filter { channel -> sources.any { it.id == sourceOf(channel.id) } },
-            shown, refreshing, onRefresh, actions, padding, onFindChannels,
+            channels, order, onShowChannels, shown, refreshing, onRefresh, actions, padding, onFindChannels,
             onConnect,
         )
     }
@@ -418,6 +461,7 @@ private fun TabContent(
 private fun PageBar(
     title: String,
     onBack: (() -> Unit)?,
+    onPlaylists: (() -> Unit)?,
     onHistory: (() -> Unit)?,
     onSettings: (() -> Unit)?,
     onClearHistory: (() -> Unit)?,
@@ -436,6 +480,9 @@ private fun PageBar(
             }
         },
         actions = {
+            if (onPlaylists != null) {
+                IconButton(onPlaylists) { Icon(painterResource(R.drawable.ic_playlist), "Playlists") }
+            }
             if (onHistory != null) {
                 IconButton(onHistory) { Icon(painterResource(R.drawable.ic_history), "History") }
             }

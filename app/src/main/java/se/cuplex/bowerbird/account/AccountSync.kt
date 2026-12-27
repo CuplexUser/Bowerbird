@@ -16,6 +16,7 @@ import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.withContext
 import se.cuplex.bowerbird.MainActivity
+import se.cuplex.bowerbird.data.ForeignPlaylist
 import se.cuplex.bowerbird.data.Library
 import se.cuplex.bowerbird.model.Video
 import se.cuplex.bowerbird.model.rawId
@@ -319,6 +320,32 @@ class AccountSync(private val context: Context, private val library: Library) {
         val own = ids.filter { sourceOf(it) == "yt" }.map(::rawId)
         if (!_state.value.connected || own.isEmpty()) return emptyList()
         return withToken(Permission.YOUTUBE) { youTube.videos(it, own) }
+    }
+
+    /** Returns what to tell the user. */
+    suspend fun importPlaylists(): String = try {
+        withToken(Permission.YOUTUBE) { token ->
+            val found = youTube.playlists(token)
+            val videos = youTube.videos(token, found.flatMap { it.third }).associateBy { it.id }
+            val added = library.importPlaylists(
+                found.map { (id, name, ids) ->
+                    ForeignPlaylist("yt:$id", name, ids.mapNotNull { videos["yt:$it"] })
+                },
+            )
+            if (found.isEmpty()) {
+                "This YouTube channel has no playlists of its own."
+            } else {
+                "Found ${found.size} playlists, $added of them new. YouTube doesn't let apps " +
+                    "read Watch later."
+            }
+        }
+    } catch (e: CancellationException) {
+        throw e
+    } catch (e: NeedsConsentException) {
+        "Google asks for your permission again. Sync your account in Settings first."
+    } catch (e: Exception) {
+        Log.w(TAG, "Playlists: ${(e as? GoogleApiException)?.reason} ${e.message}")
+        explain(e) ?: "The playlists could not be read."
     }
 
     /** Writes in the chat of a live stream. Returns what went wrong, or null when it was sent. */

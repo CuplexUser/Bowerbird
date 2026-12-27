@@ -33,6 +33,7 @@ import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import se.cuplex.bowerbird.BowerbirdApp
 import se.cuplex.bowerbird.Settings
+import se.cuplex.bowerbird.Shade
 import kotlin.math.roundToInt
 
 @Composable
@@ -45,6 +46,7 @@ internal fun SettingsScreen(
         .padding(horizontal = 20.dp).widthIn(max = 560.dp),
 ) {
     AccountSection(app, onRumblePage)
+    LookSettings(app.settings)
     RecommendationSettings(app.settings)
     ChatSettings(app.settings)
     Heading("Video quality")
@@ -54,9 +56,52 @@ internal fun SettingsScreen(
     )
     QualityChoice("On Wi-Fi", app.settings.wifiHeight)
     QualityChoice("On mobile data", app.settings.mobileHeight)
+    val floating by app.settings.floatingWindow.collectAsStateWithLifecycle()
+    Heading("Leaving the app")
+    Choice(
+        "Show a small window",
+        if (floating) {
+            "The video goes on in a window over other apps"
+        } else {
+            "Only the sound goes on, which uses less data and battery"
+        },
+        floating, app.settings::setFloatingWindow,
+    )
     BackupSection(app)
     AboutSection(app)
     Spacer(Modifier.height(32.dp))
+}
+
+@Composable
+private fun LookSettings(settings: Settings) {
+    val look by settings.look.collectAsStateWithLifecycle()
+    Heading("Appearance")
+    SingleChoiceSegmentedButtonRow(Modifier.fillMaxWidth().padding(top = 16.dp)) {
+        Shade.entries.forEachIndexed { index, shade ->
+            SegmentedButton(
+                selected = shade == look.shade,
+                onClick = { settings.setLook(look.copy(shade = shade)) },
+                shape = SegmentedButtonDefaults.itemShape(index, Shade.entries.size),
+                icon = {},
+            ) {
+                Text(
+                    when (shade) {
+                        Shade.AUTO -> "Auto"
+                        Shade.LIGHT -> "Light"
+                        Shade.DARK -> "Dark"
+                    },
+                )
+            }
+        }
+    }
+    Choice(
+        "Darker", "Makes the dark theme nearly black, which also saves some battery", look.darker,
+    ) { settings.setLook(look.copy(darker = it)) }
+    if (hasWallpaperColors) {
+        Choice(
+            "Wallpaper colors", "Uses the colors of your phone's background", look.wallpaper,
+        ) { settings.setLook(look.copy(wallpaper = it)) }
+    }
 }
 
 @Composable

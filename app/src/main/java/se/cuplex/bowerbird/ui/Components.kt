@@ -42,6 +42,15 @@ import se.cuplex.bowerbird.R
 import se.cuplex.bowerbird.model.Channel
 import se.cuplex.bowerbird.model.Video
 
+/** The picture of something that isn't a single video. */
+@Composable
+internal fun Picture(url: String?, modifier: Modifier) = AsyncImage(
+    url, null,
+    modifier.aspectRatio(16f / 9f).clip(RoundedCornerShape(12.dp))
+        .background(MaterialTheme.colorScheme.surfaceContainerHigh),
+    contentScale = ContentScale.Crop,
+)
+
 @Composable
 internal fun Thumbnail(
     video: Video,

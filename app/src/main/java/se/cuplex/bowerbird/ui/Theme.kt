@@ -1,19 +1,27 @@
 package se.cuplex.bowerbird.ui
 
+import android.os.Build
 import androidx.compose.foundation.isSystemInDarkTheme
+import androidx.compose.material3.ColorScheme
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Typography
 import androidx.compose.material3.darkColorScheme
+import androidx.compose.material3.dynamicDarkColorScheme
+import androidx.compose.material3.dynamicLightColorScheme
 import androidx.compose.material3.lightColorScheme
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.lerp
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.ExperimentalTextApi
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.Font
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontVariation
 import androidx.compose.ui.text.font.FontWeight
+import se.cuplex.bowerbird.Look
 import se.cuplex.bowerbird.R
+import se.cuplex.bowerbird.Shade
 
 // The colors of a satin bowerbird and its bower: blue-black plumage, the blue things it
 // collects, olive feathers, and straw.
@@ -73,6 +81,73 @@ private val Dark = darkColorScheme(
     surfaceContainerHighest = Color(0xFF2E3559),
 )
 
+/** Neutral and nearly black, with a clear blue. */
+private val Darker = darkColorScheme(
+    primary = Color(0xFF6BA8F0),
+    onPrimary = Color(0xFF06182E),
+    primaryContainer = Color(0xFF1C4A80),
+    onPrimaryContainer = Color(0xFFDCEAFC),
+    secondary = Color(0xFFC3C2B7),
+    onSecondary = Color(0xFF1A1A19),
+    secondaryContainer = Color(0xFF16304F),
+    onSecondaryContainer = Color(0xFFD3E4FA),
+    tertiary = Color(0xFFE0A526),
+    onTertiary = Color(0xFF2B1D00),
+    tertiaryContainer = Color(0xFF4A3500),
+    onTertiaryContainer = Color(0xFFFFE09B),
+    background = Color(0xFF0D0D0D),
+    onBackground = Color(0xFFF0EFEC),
+    surface = Color(0xFF0D0D0D),
+    onSurface = Color(0xFFF0EFEC),
+    surfaceVariant = Color(0xFF2C2C2A),
+    onSurfaceVariant = Color(0xFFC3C2B7),
+    outline = Color(0xFF898781),
+    outlineVariant = Color(0xFF383835),
+    surfaceContainerLowest = Color(0xFF070707),
+    surfaceContainerLow = Color(0xFF141413),
+    surfaceContainer = Color(0xFF1A1A19),
+    surfaceContainerHigh = Color(0xFF232322),
+    surfaceContainerHighest = Color(0xFF2C2C2A),
+)
+
+/** Leaves a trace of the wallpaper's color in the background. */
+private fun ColorScheme.darker(): ColorScheme {
+    fun Color.darker() = lerp(this, Color.Black, 0.5f)
+    return copy(
+        background = background.darker(),
+        surface = surface.darker(),
+        surfaceVariant = surfaceVariant.darker(),
+        surfaceContainerLowest = surfaceContainerLowest.darker(),
+        surfaceContainerLow = surfaceContainerLow.darker(),
+        surfaceContainer = surfaceContainer.darker(),
+        surfaceContainerHigh = surfaceContainerHigh.darker(),
+        surfaceContainerHighest = surfaceContainerHighest.darker(),
+    )
+}
+
+internal val hasWallpaperColors = Build.VERSION.SDK_INT >= 31
+
+@Composable
+internal fun Look.isDark() = when (shade) {
+    Shade.AUTO -> isSystemInDarkTheme()
+    Shade.LIGHT -> false
+    Shade.DARK -> true
+}
+
+@Composable
+private fun colorsFor(look: Look): ColorScheme {
+    val dark = look.isDark()
+    if (Build.VERSION.SDK_INT >= 31 && look.wallpaper) {
+        val context = LocalContext.current
+        return when {
+            !dark -> dynamicLightColorScheme(context)
+            look.darker -> dynamicDarkColorScheme(context).darker()
+            else -> dynamicDarkColorScheme(context)
+        }
+    }
+    return if (!dark) Light else if (look.darker) Darker else Dark
+}
+
 @OptIn(ExperimentalTextApi::class)
 private fun bricolage(weight: Int) = Font(
     R.font.bricolage_grotesque, FontWeight(weight),
@@ -96,8 +171,8 @@ private val Type = Typography().run {
 }
 
 @Composable
-fun BowerbirdTheme(content: @Composable () -> Unit) = MaterialTheme(
-    colorScheme = if (isSystemInDarkTheme()) Dark else Light,
+fun BowerbirdTheme(look: Look = Look(), content: @Composable () -> Unit) = MaterialTheme(
+    colorScheme = colorsFor(look),
     typography = Type,
     content = content,
 )

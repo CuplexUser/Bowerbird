@@ -42,10 +42,13 @@ internal class MenuTarget(
     val recommendation: Recommendation? = null,
     /** Set where the video can be removed from the history. */
     val onRemoveFromHistory: (() -> Unit)? = null,
+    /** Set where the video can be removed from a playlist. */
+    val onRemoveFromPlaylist: (() -> Unit)? = null,
 )
 
 internal class MenuActions(
     val openChannel: (Video) -> Unit,
+    val save: (Video) -> Unit,
     val share: (Video) -> Unit,
     val react: (Video, Reaction) -> Unit,
     val block: (Video) -> Unit,
@@ -75,6 +78,10 @@ internal fun VideoMenu(target: MenuTarget, actions: MenuActions, onDismiss: () -
                 MenuItem(R.drawable.ic_info, "Why am I seeing this?") { explaining = true }
             }
             MenuItem(R.drawable.ic_subscriptions, "Go to ${video.channelName}", run { actions.openChannel(video) })
+            MenuItem(R.drawable.ic_playlist_add, "Save to playlist", run { actions.save(video) })
+            target.onRemoveFromPlaylist?.let {
+                MenuItem(R.drawable.ic_delete, "Remove from this playlist", run(it))
+            }
             MenuItem(R.drawable.ic_share, "Share", run { actions.share(video) })
             target.onRemoveFromHistory?.let {
                 MenuItem(R.drawable.ic_delete, "Remove from history", run(it))

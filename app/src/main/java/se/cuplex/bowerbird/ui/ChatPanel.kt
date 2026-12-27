@@ -101,9 +101,13 @@ internal class ChatViewModel : ViewModel() {
         try {
             events.collect {
                 add(it)
-                status = null
+                status = if (messages.isEmpty()) "No messages yet" else null
             }
-            status = if (isReplay) null else "The chat has ended"
+            status = when {
+                messages.isEmpty() -> "There is no chat here"
+                isReplay -> null
+                else -> "The chat has ended"
+            }
         } catch (e: CancellationException) {
             throw e
         } catch (e: Exception) {

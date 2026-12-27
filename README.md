@@ -18,23 +18,31 @@ history on your phone. It is named after the bird that collects things it likes.
 - **New to you:** recommendations from channels you don't subscribe to, found through videos
   you enjoyed.
 - **Subscriptions:** a plain chronological list, with no algorithm.
+- **Channels:** all your subscriptions on one page, by newest video, most watched, name, or when you
+  added them.
 - **Live:** what your channels are streaming now, and popular streams from both sites.
 - **Live chat** with channel emotes. Messages that moderators remove disappear here too. You can
   write yourself, hide people or words, and read the recorded chat of past YouTube streams.
 - **Comments and likes** of YouTube videos. Tap a time in a comment to jump there.
 - **YouTube and Rumble** in the same feeds. Rumble can be turned off.
 - **Search, channel pages and history.** You can remove single videos or everything.
-- **Background playback** with the screen off, picture-in-picture, and a mini-player.
+- **Just listen:** the Listen button leaves the picture out, and with the screen off that happens by
+  itself. An hour of YouTube then takes about 55 MB. The picture isn't even downloaded, except on
+  Rumble, where the sound comes with the smallest picture there is.
+- **Background playback**, in a small window over other apps or with only the sound, and a
+  mini-player.
+- **Playlists** with videos from both sites, which play on by themselves. You can import yours from
+  YouTube, except Watch later, which YouTube doesn't let apps read.
 - **Why am I seeing this?** shows the real numbers behind every recommendation.
 - Settings for how much of For you comes from new channels, for hiding Shorts, and for pausing
   the watch history.
 - Up to 1080p, with separate limits for Wi-Fi and mobile data in the settings.
+- Light, dark and nearly black themes, also in the colors of your wallpaper.
 - Opens YouTube and Rumble links that you tap or share.
 - **Connect YouTube** to copy your subscriptions and likes once a day, from the channel you
   choose. Or import subscriptions from Google Takeout, NewPipe or PipePipe.
-
 - **Sign in to Rumble** on Rumble's own page to copy the channels you follow.
-- **Backup** of subscriptions, history and settings to a file, without any sign-ins.
+- **Backup** of subscriptions, playlists, history and settings to a file, without any sign-ins.
 - **Update check** that only installs files signed with the same key as the app you have.
 
 The only thing Bowerbird ever changes at YouTube or Rumble is adding the chat messages you write.
@@ -42,8 +50,8 @@ Subscribing in the app doesn't change your account, and videos are played withou
 
 ## Status
 
-The YouTube feeds, playback, background playback and account sync were tested on a Galaxy S22+ with
-Android 16 on December 27, 2026. Live, Rumble, backup, the error screen and the update check were
+The YouTube feeds, playback, listening, playlists with their import, the themes and account sync
+were tested on a Galaxy S22+ with Android 16 on December 27, 2026. Live, Rumble, backup, the error screen and the update check were
 tested on an emulator with Android 14 on the same day.
 
 Not tried in the app yet:
@@ -130,6 +138,9 @@ Then build, and install on a connected phone (Android 8.0 or later):
 adb install -r app/build/outputs/apk/debug/app-debug.apk
 ```
 
+On Windows, `.\run` lists shorter commands for this and everything below, such as `.\run install`.
+`.\run doctor` checks that the tools and keys are there.
+
 ### Connecting YouTube
 
 This needs a project of your own in the [Google Cloud console](https://console.cloud.google.com/),
@@ -150,13 +161,26 @@ secret. Git ignores that file. Everything else works without it.
 2. Once, copy `update-key.properties.example` to `update-key.properties` and enter a long random
    text. The website asks people for a password before a download, and the app shows this key
    instead. Git ignores that file too.
-3. Set the version in [version.properties](version.properties). `versionCode` must go up every
-   time.
-4. Build the APK, which ends up in `app/build/outputs/apk/release/app-release.apk`:
+3. Set the version, then commit and push. `versionCode` in
+   [version.properties](version.properties) goes up by itself.
 
-   ```sh
-   ./gradlew :app:assembleRelease
+   ```powershell
+   .\run version 0.3.0
    ```
+
+4. Test, build, publish on the website, and check the download:
+
+   ```powershell
+   .\run publish "What is new"
+   ```
+
+   This expects the website's folder next to this one, or in `BOWERBIRD_WEBSITE`. It refuses to
+   publish what isn't on GitHub yet, because the license asks for the matching source. Only
+   building works with `.\run build` or `./gradlew :app:assembleRelease`, which makes
+   `app/build/outputs/apk/release/app-release.apk`.
+
+Releases are shrunk by R8. If something only fails there, try `.\run install --r8`. Code that is
+looked up by its name has to be listed in [proguard-rules.pro](app/proguard-rules.pro).
 
 The update check reads `release.json` from the website: `versionCode`, `versionName`, `sha256` and
 `notes`. It then downloads `/download/bowerbird.apk` with the update key in the `Authorization`

@@ -5,27 +5,38 @@ import android.app.PictureInPictureParams
 import android.content.Intent
 import android.content.pm.ActivityInfo
 import android.content.pm.PackageManager
+import android.graphics.Color
 import android.os.Build
 import android.os.Bundle
 import android.util.Rational
 import android.view.OrientationEventListener
 import androidx.activity.ComponentActivity
+import androidx.activity.SystemBarStyle
 import androidx.activity.compose.setContent
 import androidx.activity.enableEdgeToEdge
 import androidx.annotation.OptIn
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
+import androidx.compose.ui.graphics.toArgb
+import androidx.core.graphics.drawable.toDrawable
 import androidx.core.view.WindowCompat
 import androidx.core.view.WindowInsetsCompat
 import androidx.core.view.WindowInsetsControllerCompat
 import androidx.lifecycle.Lifecycle
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import androidx.lifecycle.lifecycleScope
 import androidx.media3.common.Player
 import androidx.media3.common.util.UnstableApi
+import kotlinx.coroutines.flow.merge
+import kotlinx.coroutines.launch
 import se.cuplex.bowerbird.model.Video
 import se.cuplex.bowerbird.sharing.ErrorReport
 import se.cuplex.bowerbird.ui.BowerbirdScreen
 import se.cuplex.bowerbird.ui.BowerbirdTheme
+import se.cuplex.bowerbird.ui.isDark
 
 @OptIn(UnstableApi::class)
 class MainActivity : ComponentActivity() {
@@ -61,7 +72,6 @@ class MainActivity : ComponentActivity() {
             finish()
             return
         }
-        enableEdgeToEdge()
         playerExpanded = savedInstanceState?.getBoolean(EXPANDED) ?: false
         if (Build.VERSION.SDK_INT >= 33 && checkSelfPermission(
                 Manifest.permission.POST_NOTIFICATIONS,
@@ -77,8 +87,20 @@ class MainActivity : ComponentActivity() {
             }
         }
         player.player.addListener(playingListener)
+        lifecycleScope.launch {
+            merge(player.listening, app.settings.floatingWindow).collect { updatePictureInPicture() }
+        }
         setContent {
-            BowerbirdTheme {
+            val look by app.settings.look.collectAsStateWithLifecycle()
+            val dark = look.isDark()
+            // The icons in the system bars have to stand out from the app's colors.
+            LaunchedEffect(dark) {
+                val bars = SystemBarStyle.auto(Color.TRANSPARENT, Color.TRANSPARENT) { dark }
+                enableEdgeToEdge(bars, bars)
+            }
+            BowerbirdTheme(look) {
+                val background = MaterialTheme.colorScheme.background.toArgb()
+                LaunchedEffect(background) { window.setBackgroundDrawable(background.toDrawable()) }
                 BowerbirdScreen(
                     app = app,
                     playerExpanded = playerExpanded,
@@ -109,11 +131,11 @@ class MainActivity : ComponentActivity() {
 
     override fun onStart() {
         super.onStart()
-        player.setVideoEnabled(true)
+        player.setVisible(true)
     }
 
     override fun onStop() {
-        player.setVideoEnabled(false)
+        player.setVisible(false)
         super.onStop()
     }
 
@@ -167,7 +189,8 @@ class MainActivity : ComponentActivity() {
         }
     }
 
-    private fun shouldUsePictureInPicture() = playerExpanded && player.player.isPlaying
+    private fun shouldUsePictureInPicture() = playerExpanded && player.player.isPlaying &&
+        !player.listening.value && app.settings.floatingWindow.value
 
     private fun pictureInPictureParams() =
         PictureInPictureParams.Builder().setAspectRatio(Rational(16, 9))

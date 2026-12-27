@@ -9,6 +9,7 @@ import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.MutableSharedFlow
 import kotlinx.coroutines.flow.SharedFlow
 import kotlinx.coroutines.flow.asSharedFlow
+import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.sync.Mutex
@@ -48,6 +49,14 @@ class Library(
 
     val subscriptions: Flow<List<Channel>> =
         dao.subscriptions().map { rows -> rows.map(ChannelRow::toChannel) }
+
+    /** The subscriptions with what they can be sorted by. */
+    fun subscriptionDetails(): Flow<List<Subscription>> =
+        dao.subscriptionDetails(Instant.now().minus(Duration.ofDays(90))).map { rows ->
+            rows.filter { isOn(sourceOf(it.channel.id)) }.map {
+                Subscription(it.channel.toChannel(), it.channel.subscribedAt!!, it.newestAt, it.watched)
+            }
+        }.distinctUntilChanged()
 
     /** All uploads from subscriptions, newest first, with no ranking. */
     fun subscriptionVideos(): Flow<List<Video>> =
@@ -272,6 +281,34 @@ class Library(
         )
     }
 
+    val playlists: Flow<List<Playlist>> = dao.playlists()
+
+    fun playlistVideos(id: Long): Flow<List<Video>> =
+        dao.playlistVideos(id).map { rows -> rows.map(VideoRow::toVideo) }
+
+    /** The playlists that a video is in. */
+    fun playlistsWith(videoId: String): Flow<Set<Long>> =
+        dao.playlistsWith(videoId).map { it.toSet() }
+
+    suspend fun createPlaylist(name: String): Long =
+        dao.addPlaylist(PlaylistRow(name = name, createdAt = Instant.now()))
+
+    suspend fun renamePlaylist(id: Long, name: String) = dao.renamePlaylist(id, name)
+
+    suspend fun deletePlaylist(id: Long) = dao.deletePlaylist(id)
+
+    suspend fun setInPlaylist(id: Long, video: Video, on: Boolean) {
+        if (!on) return dao.removeFromPlaylist(id, video.id)
+        saveVideos(listOf(video))
+        dao.addToPlaylist(id, listOf(video.id))
+    }
+
+    /** Playlists that were imported before only get what is new. Returns how many are new. */
+    suspend fun importPlaylists(playlists: List<ForeignPlaylist>): Int {
+        saveDetails(playlists.flatMap { it.videos })
+        return dao.importPlaylists(playlists)
+    }
+
     suspend fun removeFromHistory(videoId: String) {
         dao.deleteEvents(videoId)
         dao.deletePosition(videoId)
@@ -298,11 +335,13 @@ class Library(
     suspend fun backup(): JSONObject {
         val events = dao.allEvents()
         val positions = dao.positions().first()
-        val videos = (events.map { it.videoId } + positions.map { it.videoId }).distinct()
-            .chunked(500).flatMap { dao.videosById(it) }
+        val items = dao.allPlaylistItems()
+        val needed = events.map { it.videoId } + positions.map { it.videoId } +
+            items.map { it.videoId }
+        val videos = needed.distinct().chunked(500).flatMap { dao.videosById(it) }
         return Backup(
             dao.allChannels(), videos, events, positions,
-            dao.impressions(Instant.now().minus(IMPRESSION_MEMORY)),
+            dao.impressions(Instant.now().minus(IMPRESSION_MEMORY)), dao.allPlaylists(), items,
         ).toJson()
     }
 

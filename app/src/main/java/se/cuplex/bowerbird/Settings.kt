@@ -6,8 +6,21 @@ import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import org.json.JSONObject
+import se.cuplex.bowerbird.data.ChannelOrder
 import se.cuplex.bowerbird.recommend.FeedSettings
 import kotlin.math.roundToInt
+
+enum class Shade { AUTO, LIGHT, DARK }
+
+/** How the app looks. */
+data class Look(
+    /** With AUTO, it follows the phone. */
+    val shade: Shade = Shade.AUTO,
+    /** Makes the dark colors nearly black. */
+    val darker: Boolean = false,
+    /** Takes the colors from the wallpaper, which works from Android 12 on. */
+    val wallpaper: Boolean = false,
+)
 
 /** What the user has chosen in the settings. */
 class Settings(context: Context) {
@@ -58,10 +71,50 @@ class Settings(context: Context) {
     /** Whether to ask Bowerbird's website for a new version once a day. */
     val lookForUpdates: StateFlow<Boolean> = updatesState.asStateFlow()
 
+    private val lookState = MutableStateFlow(
+        Look(
+            shadeFrom(stored.getString(SHADE, null)) ?: Shade.AUTO,
+            stored.getBoolean(DARKER, false), stored.getBoolean(WALLPAPER, false),
+        ),
+    )
+    val look: StateFlow<Look> = lookState.asStateFlow()
+
+    fun setLook(look: Look) {
+        lookState.value = look
+        stored.edit().putString(SHADE, look.shade.name).putBoolean(DARKER, look.darker)
+            .putBoolean(WALLPAPER, look.wallpaper).apply()
+    }
+
+    private fun shadeFrom(name: String?) = Shade.entries.find { it.name == name }
+
+    private val floatingState = MutableStateFlow(stored.getBoolean(FLOATING, true))
+
+    /** Whether a video goes on in a small window when the user leaves the app. */
+    val floatingWindow: StateFlow<Boolean> = floatingState.asStateFlow()
+
+    fun setFloatingWindow(on: Boolean) {
+        floatingState.value = on
+        stored.edit().putBoolean(FLOATING, on).apply()
+    }
+
     fun setLookForUpdates(on: Boolean) {
         updatesState.value = on
         stored.edit().putBoolean(UPDATES, on).apply()
     }
+
+    private val orderState = MutableStateFlow(
+        orderFrom(stored.getString(CHANNEL_ORDER, null)) ?: ChannelOrder.NEWEST,
+    )
+
+    /** How the list of subscriptions is sorted. */
+    val channelOrder: StateFlow<ChannelOrder> = orderState.asStateFlow()
+
+    fun setChannelOrder(order: ChannelOrder) {
+        orderState.value = order
+        stored.edit().putString(CHANNEL_ORDER, order.name).apply()
+    }
+
+    private fun orderFrom(name: String?) = ChannelOrder.entries.find { it.name == name }
 
     private val wordsState = MutableStateFlow(stored.getString(CHAT_WORDS, "").orEmpty())
 
@@ -92,7 +145,9 @@ class Settings(context: Context) {
     fun toJson(): JSONObject = JSONObject().put(DISCOVERY, discoveryPercent)
         .put(HIDE_SHORTS, feed.value.hideShorts).put(SAVE_HISTORY, saveHistory.value)
         .put(RUMBLE, rumble.value).put(UPDATES, lookForUpdates.value)
-        .put(CHAT_WORDS, hiddenChatWords.value)
+        .put(FLOATING, floatingWindow.value).put(SHADE, look.value.shade.name)
+        .put(DARKER, look.value.darker).put(WALLPAPER, look.value.wallpaper)
+        .put(CHANNEL_ORDER, channelOrder.value.name).put(CHAT_WORDS, hiddenChatWords.value)
         .put(CHAT_PEOPLE, JSONObject(hiddenChatPeople.value))
         .put("wifiHeight", wifiHeight.value).put("mobileHeight", mobileHeight.value)
 
@@ -108,6 +163,15 @@ class Settings(context: Context) {
         setSaveHistory(saved.optBoolean(SAVE_HISTORY, saveHistory.value))
         setRumble(saved.optBoolean(RUMBLE, rumble.value))
         setLookForUpdates(saved.optBoolean(UPDATES, lookForUpdates.value))
+        setFloatingWindow(saved.optBoolean(FLOATING, floatingWindow.value))
+        setLook(
+            Look(
+                shadeFrom(saved.optString(SHADE)) ?: look.value.shade,
+                saved.optBoolean(DARKER, look.value.darker),
+                saved.optBoolean(WALLPAPER, look.value.wallpaper),
+            ),
+        )
+        orderFrom(saved.optString(CHANNEL_ORDER))?.let(::setChannelOrder)
         setHiddenChatWords(saved.optString(CHAT_WORDS, hiddenChatWords.value))
         saved.optJSONObject(CHAT_PEOPLE)?.let { people ->
             setHiddenChatPeople(people.keys().asSequence().associateWith(people::getString))
@@ -138,6 +202,11 @@ class Settings(context: Context) {
         private const val SAVE_HISTORY = "saveHistory"
         private const val RUMBLE = "rumble"
         private const val UPDATES = "lookForUpdates"
+        private const val FLOATING = "floatingWindow"
+        private const val SHADE = "shade"
+        private const val DARKER = "darker"
+        private const val WALLPAPER = "wallpaperColors"
+        private const val CHANNEL_ORDER = "channelOrder"
         private const val CHAT_WORDS = "hiddenChatWords"
         private const val CHAT_PEOPLE = "hiddenChatPeople"
     }

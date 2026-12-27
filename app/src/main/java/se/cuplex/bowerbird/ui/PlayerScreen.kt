@@ -1,5 +1,6 @@
 package se.cuplex.bowerbird.ui
 
+import android.graphics.drawable.Drawable
 import android.view.View
 import android.view.ViewGroup
 import androidx.annotation.OptIn
@@ -22,6 +23,8 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.selection.toggleable
+import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.lazy.rememberLazyListState
@@ -59,9 +62,11 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.layout.boundsInParent
 import androidx.compose.ui.layout.onGloballyPositioned
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalView
 import androidx.compose.ui.res.painterResource
+import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.text.SpanStyle
 import androidx.compose.ui.text.buildAnnotatedString
 import androidx.compose.ui.text.font.FontWeight
@@ -74,6 +79,9 @@ import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.media3.common.Player
 import androidx.media3.common.util.UnstableApi
 import androidx.media3.ui.PlayerView
+import coil3.asDrawable
+import coil3.imageLoader
+import coil3.request.ImageRequest
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.launch
 import se.cuplex.bowerbird.R
@@ -89,6 +97,7 @@ internal class PlayerActions(
     val setFullscreen: (Boolean) -> Unit,
     val setSubscribed: (Channel, Boolean) -> Unit,
     val setLiked: (Video, Boolean) -> Unit,
+    val save: (Video) -> Unit,
     val share: (Video) -> Unit,
 )
 
@@ -177,6 +186,7 @@ private fun PlayerContent(
                 ),
         ) {
             var controlsVisible by remember { mutableStateOf(true) }
+            val listening by controller.listening.collectAsStateWithLifecycle()
             VideoSurface(controller, showControls, videoOnly, player.setFullscreen) {
                 controlsVisible = it
             }
@@ -190,11 +200,34 @@ private fun PlayerContent(
                     Icon(painterResource(R.drawable.ic_expand), "Minimize", tint = Color.White)
                 }
             }
+            if (showControls && now.error == null && (controlsVisible || listening)) {
+                ListenButton(listening, Modifier.align(Alignment.TopEnd), controller::setListening)
+            }
         }
         if (!videoOnly) {
+            val queue by controller.queue.collectAsStateWithLifecycle()
+            queue?.let { QueueBar(it, controller::skip) }
             Details(controller, now, source, subscribed, liked, player, videos, comments, chat)
         }
     }
+}
+
+/** Switches between watching and only hearing the video. */
+@Composable
+private fun ListenButton(listening: Boolean, modifier: Modifier, onChange: (Boolean) -> Unit) = Row(
+    modifier.padding(8.dp).clip(CircleShape)
+        .background(if (listening) MaterialTheme.colorScheme.primary else Color(0x800B0E22))
+        .toggleable(listening, role = Role.Switch, onValueChange = onChange)
+        .padding(horizontal = 14.dp, vertical = 10.dp),
+    verticalAlignment = Alignment.CenterVertically,
+) {
+    val color = if (listening) MaterialTheme.colorScheme.onPrimary else Color.White
+    Icon(painterResource(R.drawable.ic_headphones), null, Modifier.size(18.dp), color)
+    Spacer(Modifier.width(8.dp))
+    Text(
+        if (listening) "Sound only" else "Listen", color = color,
+        style = MaterialTheme.typography.labelLarge,
+    )
 }
 
 @OptIn(UnstableApi::class)
@@ -205,32 +238,52 @@ internal fun VideoSurface(
     fullscreen: Boolean,
     onFullscreen: ((Boolean) -> Unit)?,
     onControlsVisible: (Boolean) -> Unit = {},
-) = AndroidView(
-    factory = {
-        PlayerView(it).apply {
-            layoutParams = ViewGroup.LayoutParams(-1, -1)
-            setShowPreviousButton(false)
-            setShowNextButton(false)
-            setShowBuffering(PlayerView.SHOW_BUFFERING_WHEN_PLAYING)
-            setEnableComposeSurfaceSyncWorkaround(true)
-            controllerShowTimeoutMs = 3_000
-            setControllerVisibilityListener(
-                PlayerView.ControllerVisibilityListener { onControlsVisible(it == View.VISIBLE) },
-            )
-        }
-    },
-    modifier = Modifier.fillMaxSize(),
-    update = { view ->
-        view.player = controller.player
-        view.useController = showControls
-        if (onFullscreen != null) {
-            // The view also calls this when the state is set below, which is not a tap.
-            view.setFullscreenButtonClickListener { if (it != fullscreen) onFullscreen(it) }
-            view.setFullscreenButtonState(fullscreen)
-        }
-    },
-    onRelease = { it.player = null },
-)
+) {
+    val now by controller.state.collectAsStateWithLifecycle()
+    val picture = thumbnail(now?.video?.thumbnailUrl)
+    AndroidView(
+        factory = {
+            PlayerView(it).apply {
+                layoutParams = ViewGroup.LayoutParams(-1, -1)
+                setShowPreviousButton(false)
+                setShowNextButton(false)
+                setShowBuffering(PlayerView.SHOW_BUFFERING_WHEN_PLAYING)
+                setEnableComposeSurfaceSyncWorkaround(true)
+                controllerShowTimeoutMs = 3_000
+                setControllerVisibilityListener(
+                    PlayerView.ControllerVisibilityListener {
+                        onControlsVisible(it == View.VISIBLE)
+                    },
+                )
+            }
+        },
+        modifier = Modifier.fillMaxSize(),
+        update = { view ->
+            view.player = controller.player
+            view.useController = showControls
+            // Shown while there is only sound.
+            view.defaultArtwork = picture
+            if (onFullscreen != null) {
+                // The view also calls this when the state is set below, which is not a tap.
+                view.setFullscreenButtonClickListener { if (it != fullscreen) onFullscreen(it) }
+                view.setFullscreenButtonState(fullscreen)
+            }
+        },
+        onRelease = { it.player = null },
+    )
+}
+
+@Composable
+private fun thumbnail(url: String?): Drawable? {
+    val context = LocalContext.current
+    val picture by produceState<Drawable?>(null, url) {
+        value = null
+        if (url == null) return@produceState
+        val request = ImageRequest.Builder(context).data(url).build()
+        value = context.imageLoader.execute(request).image?.asDrawable(context.resources)
+    }
+    return picture
+}
 
 @Composable
 private fun PlaybackError(text: String, onRetry: () -> Unit) = Column(
@@ -375,6 +428,14 @@ private fun About(
                     liked, { player.setLiked(video, !liked) }, { Text("Like") },
                     leadingIcon = {
                         Icon(painterResource(R.drawable.ic_like), null, Modifier.size(18.dp))
+                    },
+                )
+                AssistChip(
+                    { player.save(video) }, { Text("Save") },
+                    leadingIcon = {
+                        Icon(
+                            painterResource(R.drawable.ic_playlist_add), null, Modifier.size(18.dp),
+                        )
                     },
                 )
                 AssistChip(

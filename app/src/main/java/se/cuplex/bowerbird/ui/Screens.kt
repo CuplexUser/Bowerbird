@@ -11,13 +11,11 @@ import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
-import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.lazy.grid.GridCells
 import androidx.compose.foundation.lazy.grid.GridItemSpan
 import androidx.compose.foundation.lazy.grid.LazyVerticalGrid
 import androidx.compose.foundation.lazy.grid.items
 import androidx.compose.foundation.lazy.grid.rememberLazyGridState
-import androidx.compose.foundation.lazy.items
 import androidx.compose.material3.Button
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.FilledTonalButton
@@ -31,12 +29,13 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.snapshotFlow
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.collectLatest
+import se.cuplex.bowerbird.data.ChannelOrder
+import se.cuplex.bowerbird.data.Subscription
 import se.cuplex.bowerbird.model.Channel
 import se.cuplex.bowerbird.model.Reaction
 import se.cuplex.bowerbird.model.Video
@@ -44,6 +43,8 @@ import se.cuplex.bowerbird.model.Video
 /** What every list of videos needs from the rest of the app. */
 internal class VideoActions(
     val play: (Video) -> Unit,
+    /** Plays a named list, starting with the video at an index. */
+    val playAll: (String, List<Video>, Int) -> Unit,
     val menu: (MenuTarget) -> Unit,
     val openChannel: (Channel) -> Unit,
     /** Watched share of a video, from 0 to 1, or null when it wasn't started. */
@@ -142,7 +143,9 @@ internal fun FeedScreen(
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
 internal fun SubscriptionsScreen(
-    channels: List<Channel>?,
+    channels: List<Subscription>?,
+    order: ChannelOrder,
+    onShowChannels: () -> Unit,
     videos: List<Video>?,
     refreshing: Boolean,
     onRefresh: () -> Unit,
@@ -166,22 +169,7 @@ internal fun SubscriptionsScreen(
         contentPadding = PaddingValues(bottom = 16.dp),
     ) {
         item(span = { GridItemSpan(maxLineSpan) }) {
-            LazyRow(contentPadding = PaddingValues(horizontal = 8.dp, vertical = 8.dp)) {
-                items(channels, key = { it.id }) { channel ->
-                    Column(
-                        Modifier.width(84.dp).clickable { actions.openChannel(channel) }
-                            .padding(6.dp),
-                        horizontalAlignment = Alignment.CenterHorizontally,
-                    ) {
-                        Avatar(channel, Modifier.size(56.dp))
-                        Text(
-                            channel.name, Modifier.padding(top = 6.dp),
-                            style = MaterialTheme.typography.labelMedium, maxLines = 1,
-                            overflow = TextOverflow.Ellipsis, textAlign = TextAlign.Center,
-                        )
-                    }
-                }
-            }
+            ChannelStrip(channels, order, onShowChannels, actions.openChannel)
         }
         videoRows(videos, actions)
     }
