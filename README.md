@@ -114,6 +114,16 @@ signal counts, always pulled toward the defaults. Clearing the history starts it
 
 If there isn't enough to show, the feed gets shorter instead of breaking the channel rules.
 
+### More about the details
+
+- [How the recommendations work](docs/recommendations.md): scores, rules, learning, and what you can
+  change
+- [How sync and storage work](docs/sync.md): new videos, accounts, imports and backup
+- [How playback works](docs/playback.md): the player, the background, SABR, and what happens when
+  something fails
+- [Video sources](docs/sources.md): the interface, and how YouTube and Rumble implement it
+- [Adding a source](docs/adding-a-source.md): what another site needs, with Odysee as the example
+
 ## Building
 
 You need Android Studio (its bundled JDK 25 works) and the Android SDK with platform 37.1.
