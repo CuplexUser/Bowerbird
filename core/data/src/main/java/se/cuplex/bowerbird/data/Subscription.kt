@@ -13,9 +13,11 @@ data class Subscription(
     val newestAt: Instant?,
     /** How many of its videos were watched lately. */
     val watched: Int,
+    /** When one of its videos was last watched. */
+    val lastWatchedAt: Instant? = null,
 )
 
-enum class ChannelOrder { NEWEST, MOST_WATCHED, NAME, ADDED }
+enum class ChannelOrder { NEWEST, LAST_WATCHED, MOST_WATCHED, NAME, ADDED }
 
 /** Channels that are equal in the chosen [order] follow each other by name. */
 fun List<Subscription>.inOrder(order: ChannelOrder): List<Subscription> {
@@ -26,6 +28,9 @@ fun List<Subscription>.inOrder(order: ChannelOrder): List<Subscription> {
         ChannelOrder.NAME -> sortedWith(byName)
         ChannelOrder.NEWEST ->
             sortedWith(compareByDescending<Subscription> { it.newestAt ?: Instant.MIN }.then(byName))
+        ChannelOrder.LAST_WATCHED -> sortedWith(
+            compareByDescending<Subscription> { it.lastWatchedAt ?: Instant.MIN }.then(byName),
+        )
         ChannelOrder.MOST_WATCHED ->
             sortedWith(compareByDescending<Subscription> { it.watched }.then(byName))
         ChannelOrder.ADDED ->

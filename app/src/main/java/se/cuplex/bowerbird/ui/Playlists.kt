@@ -63,17 +63,19 @@ import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import kotlinx.coroutines.launch
 import se.cuplex.bowerbird.BowerbirdApp
 import se.cuplex.bowerbird.R
-import se.cuplex.bowerbird.data.Library
+import se.cuplex.bowerbird.data.Download
 import se.cuplex.bowerbird.data.Playlist
 import se.cuplex.bowerbird.model.Video
 import se.cuplex.bowerbird.player.Queue
 
-private fun videoCount(count: Int) = if (count == 1) "1 video" else "$count videos"
+internal fun videoCount(count: Int) = if (count == 1) "1 video" else "$count videos"
 
 @Composable
 internal fun PlaylistsScreen(
     app: BowerbirdApp,
     onOpen: (Playlist) -> Unit,
+    downloads: List<Download>?,
+    onDownloads: () -> Unit,
     onConnect: () -> Unit,
     padding: PaddingValues,
 ) {
@@ -121,31 +123,49 @@ internal fun PlaylistsScreen(
                 }
             }
         }
-        items(list, key = { it.id }) { playlist ->
-            Row(
-                Modifier.fillMaxWidth().clickable { onOpen(playlist) }
-                    .padding(horizontal = 16.dp, vertical = 8.dp),
-                verticalAlignment = Alignment.CenterVertically,
-            ) {
-                Picture(playlist.thumbnailUrl, Modifier.width(120.dp))
-                Spacer(Modifier.width(16.dp))
-                Column {
-                    Text(
-                        playlist.name, style = MaterialTheme.typography.titleMedium,
-                        maxLines = 2, overflow = TextOverflow.Ellipsis,
-                    )
-                    Text(
-                        videoCount(playlist.count), style = MaterialTheme.typography.bodyMedium,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant,
-                    )
-                }
-            }
+        if (downloads != null) item(key = "downloads") {
+            PlaylistRow(
+                "Downloads", downloads.size, downloads.firstOrNull()?.video?.let(app.downloads::picture),
+                onDownloads, R.drawable.ic_download,
+            )
+        }
+        items(list, key = { it.id }) {
+            PlaylistRow(it.name, it.count, it.thumbnailUrl, { onOpen(it) })
         }
     }
     if (naming) {
         NameDialog("New playlist", "", "Create", { naming = false }) { name ->
             app.scope.launch { app.library.createPlaylist(name) }
         }
+    }
+}
+
+@Composable
+private fun PlaylistRow(
+    name: String,
+    count: Int,
+    pictureUrl: String?,
+    onClick: () -> Unit,
+    icon: Int? = null,
+) = Row(
+    Modifier.fillMaxWidth().clickable(onClick = onClick)
+        .padding(horizontal = 16.dp, vertical = 8.dp),
+    verticalAlignment = Alignment.CenterVertically,
+) {
+    Box(contentAlignment = Alignment.Center) {
+        Picture(pictureUrl, Modifier.width(120.dp))
+        if (icon != null && pictureUrl == null) Icon(painterResource(icon), null)
+    }
+    Spacer(Modifier.width(16.dp))
+    Column {
+        Text(
+            name, style = MaterialTheme.typography.titleMedium,
+            maxLines = 2, overflow = TextOverflow.Ellipsis,
+        )
+        Text(
+            videoCount(count), style = MaterialTheme.typography.bodyMedium,
+            color = MaterialTheme.colorScheme.onSurfaceVariant,
+        )
     }
 }
 
@@ -308,46 +328,88 @@ internal fun PlaylistScreen(
     }
 }
 
-/** Lets the user choose the playlists that a video is in. */
+/** Lets the user choose the playlists that a video is in. Nothing changes until they save. */
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
-internal fun SaveSheet(video: Video, library: Library, onDismiss: () -> Unit) {
+internal fun SaveSheet(
+    video: Video,
+    app: BowerbirdApp,
+    /** Called with what to tell the user. */
+    onSaved: (String) -> Unit,
+    onDismiss: () -> Unit,
+) {
+    val library = app.library
     val playlists by library.playlists.collectAsStateWithLifecycle(null)
-    val chosen by remember(video.id) { library.playlistsWith(video.id) }
-        .collectAsStateWithLifecycle(emptySet())
-    val scope = rememberCoroutineScope()
+    val before by remember(video.id) { library.playlistsWith(video.id) }
+        .collectAsStateWithLifecycle(null)
+    // Null until the user taps something.
+    var chosen by remember(video.id) { mutableStateOf<Set<Long>?>(null) }
     var naming by rememberSaveable { mutableStateOf(false) }
+    val list = playlists.orEmpty()
+    fun save(newName: String? = null) {
+        val old = before.orEmpty()
+        val new = chosen ?: old
+        app.scope.launch {
+            (new - old).forEach { library.setInPlaylist(it, video, true) }
+            (old - new).forEach { library.setInPlaylist(it, video, false) }
+            newName?.let { library.setInPlaylist(library.createPlaylist(it), video, true) }
+        }
+        savedMessage(
+            list.filter { it.id in new - old }.map { it.name } + listOfNotNull(newName),
+            list.filter { it.id in old - new }.map { it.name },
+        )?.let(onSaved)
+        onDismiss()
+    }
     ModalBottomSheet(onDismiss) {
-        Column(Modifier.verticalScroll(rememberScrollState()).navigationBarsPadding()) {
+        Column(Modifier.navigationBarsPadding()) {
             Text(
                 "Save to playlist", Modifier.padding(horizontal = 24.dp).padding(bottom = 8.dp),
                 style = MaterialTheme.typography.titleLarge,
             )
-            playlists.orEmpty().forEach { playlist ->
-                val on = playlist.id in chosen
-                Row(
-                    Modifier.fillMaxWidth()
-                        .toggleable(on, role = Role.Checkbox) {
-                            scope.launch { library.setInPlaylist(playlist.id, video, it) }
-                        }
-                        .padding(horizontal = 24.dp, vertical = 14.dp),
-                    verticalAlignment = Alignment.CenterVertically,
-                ) {
-                    Checkbox(on, null)
-                    Text(
-                        playlist.name, Modifier.padding(start = 16.dp),
-                        maxLines = 1, overflow = TextOverflow.Ellipsis,
-                    )
+            // The button stays in view, however many playlists there are.
+            Column(Modifier.weight(1f, fill = false).verticalScroll(rememberScrollState())) {
+                list.forEach { playlist ->
+                    val current = chosen ?: before.orEmpty()
+                    val on = playlist.id in current
+                    Row(
+                        Modifier.fillMaxWidth()
+                            .toggleable(on, enabled = before != null, role = Role.Checkbox) {
+                                chosen = if (it) current + playlist.id else current - playlist.id
+                            }
+                            .padding(horizontal = 24.dp, vertical = 14.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                    ) {
+                        Checkbox(on, null)
+                        Text(
+                            playlist.name, Modifier.padding(start = 16.dp),
+                            maxLines = 1, overflow = TextOverflow.Ellipsis,
+                        )
+                    }
                 }
+                MenuItem(R.drawable.ic_add, "New playlist") { naming = true }
             }
-            MenuItem(R.drawable.ic_add, "New playlist") { naming = true }
+            if (list.isNotEmpty()) {
+                Button(
+                    { save() },
+                    Modifier.fillMaxWidth().padding(horizontal = 24.dp, vertical = 12.dp),
+                    enabled = before != null,
+                ) { Text("Save") }
+            }
         }
     }
     if (naming) {
-        NameDialog("New playlist", "", "Create", { naming = false }) { name ->
-            scope.launch { library.setInPlaylist(library.createPlaylist(name), video, true) }
-        }
+        NameDialog("New playlist", "", "Create and save", { naming = false }) { save(it) }
     }
+}
+
+/** Says what changed, or null when nothing did. */
+internal fun savedMessage(added: List<String>, removed: List<String>): String? = when {
+    added.isEmpty() && removed.isEmpty() -> null
+    added.isNotEmpty() && removed.isNotEmpty() -> "Playlists changed"
+    added.size == 1 -> "Saved to ${added.single()}"
+    added.isNotEmpty() -> "Saved to ${added.size} playlists"
+    removed.size == 1 -> "Removed from ${removed.single()}"
+    else -> "Removed from ${removed.size} playlists"
 }
 
 @Composable

@@ -30,6 +30,19 @@ class Settings(context: Context) {
     val wifiHeight = Height(stored, "wifiHeight")
     val mobileHeight = Height(stored, "mobileHeight")
 
+    /** Largest picture height of downloads. A size larger takes about twice the space. */
+    val downloadHeight = Height(stored, "downloadHeight", 720)
+
+    private val downloadState = MutableStateFlow(stored.getBoolean(DOWNLOAD_WIFI, true))
+
+    /** Whether downloads wait for Wi-Fi. */
+    val downloadOnWifiOnly: StateFlow<Boolean> = downloadState.asStateFlow()
+
+    fun setDownloadOnWifiOnly(on: Boolean) {
+        downloadState.value = on
+        stored.edit().putBoolean(DOWNLOAD_WIFI, on).apply()
+    }
+
     private val feedState = MutableStateFlow(
         FeedSettings(
             discoveryShare = stored.getInt(DISCOVERY, 20) / 100.0,
@@ -150,6 +163,7 @@ class Settings(context: Context) {
         .put(CHANNEL_ORDER, channelOrder.value.name).put(CHAT_WORDS, hiddenChatWords.value)
         .put(CHAT_PEOPLE, JSONObject(hiddenChatPeople.value))
         .put("wifiHeight", wifiHeight.value).put("mobileHeight", mobileHeight.value)
+        .put("downloadHeight", downloadHeight.value).put(DOWNLOAD_WIFI, downloadOnWifiOnly.value)
 
     /** Takes over settings from a backup. What it doesn't have stays as it is. */
     fun restore(saved: JSONObject) {
@@ -176,14 +190,22 @@ class Settings(context: Context) {
         saved.optJSONObject(CHAT_PEOPLE)?.let { people ->
             setHiddenChatPeople(people.keys().asSequence().associateWith(people::getString))
         }
-        for ((name, height) in listOf("wifiHeight" to wifiHeight, "mobileHeight" to mobileHeight)) {
+        setDownloadOnWifiOnly(saved.optBoolean(DOWNLOAD_WIFI, downloadOnWifiOnly.value))
+        for ((name, height) in listOf(
+            "wifiHeight" to wifiHeight, "mobileHeight" to mobileHeight,
+            "downloadHeight" to downloadHeight,
+        )) {
             saved.optInt(name).takeIf { it in HEIGHTS }?.let { height.value = it }
         }
     }
 
     /** Not an inner class, because the Compose compiler makes code for those that fails. */
-    class Height(private val stored: SharedPreferences, private val key: String) {
-        private val state = MutableStateFlow(stored.getInt(key, DEFAULT_HEIGHT))
+    class Height(
+        private val stored: SharedPreferences,
+        private val key: String,
+        default: Int = DEFAULT_HEIGHT,
+    ) {
+        private val state = MutableStateFlow(stored.getInt(key, default))
         val flow: StateFlow<Int> = state.asStateFlow()
 
         var value: Int
@@ -197,6 +219,7 @@ class Settings(context: Context) {
     companion object {
         val HEIGHTS = listOf(1080, 720, 480, 360)
         private const val DEFAULT_HEIGHT = 1080
+        private const val DOWNLOAD_WIFI = "downloadOnWifiOnly"
         private const val DISCOVERY = "discoveryPercent"
         private const val HIDE_SHORTS = "hideShorts"
         private const val SAVE_HISTORY = "saveHistory"

@@ -14,6 +14,7 @@ import org.schabi.newpipe.extractor.NewPipe
 import org.schabi.newpipe.extractor.ServiceList
 import org.schabi.newpipe.extractor.services.youtube.YoutubeApiDecoder
 import org.schabi.newpipe.extractor.services.youtube.sabr.YoutubeSabrInfo
+import org.schabi.newpipe.extractor.stream.AudioStream
 import org.schabi.newpipe.extractor.stream.DeliveryMethod
 import org.schabi.newpipe.extractor.stream.Stream
 import org.schabi.newpipe.extractor.stream.StreamInfo
@@ -29,7 +30,15 @@ import se.cuplex.bowerbird.youtube.playback.WebViewJavaScriptDecoder
 /** Which YouTube player API client supplies the streams, in the order they are tried. */
 internal enum class YouTubeClient(val extractorName: String) {
     SABR("mweb"),
-    DIRECT("visionos"),
+    DIRECT("visionos");
+
+    companion object {
+        /**
+         * Files start with the other one. With SABR, the server decides when to send more, which
+         * suits a player but takes several times as long for a whole video.
+         */
+        fun order(forFile: Boolean) = if (forFile) entries.reversed() else entries
+    }
 }
 
 /** Loads a video and turns its streams into a Media3 source. Blocks. */
@@ -45,7 +54,12 @@ internal class YouTubePlayback(context: Context, private val catalog: YouTubeCat
 
     /** Synchronized because the extractor keeps the chosen client in a global variable. */
     @Synchronized
-    fun open(videoId: String, client: YouTubeClient, maxHeight: Int): OpenedVideo {
+    fun open(
+        videoId: String,
+        client: YouTubeClient,
+        maxHeight: Int,
+        forFile: Boolean,
+    ): OpenedVideo {
         NewPipe.setYoutubePlayerClient(client.extractorName)
         val info = StreamInfo.getInfo(
             ServiceList.YouTube, "${YouTubeCatalog.BASE}/watch?v=$videoId",
@@ -68,7 +82,7 @@ internal class YouTubePlayback(context: Context, private val catalog: YouTubeCat
             isLive = info.streamType == StreamType.LIVE_STREAM,
             thumbnailUrl = YouTubeCatalog.thumbnail(videoId),
         )
-        val (media, label) = media(info, video, maxHeight)
+        val (media, label) = media(info, video, maxHeight, forFile)
         return OpenedVideo(
             video, channel, info.description?.content.orEmpty(),
             info.relatedItems.orEmpty().mapNotNull { catalog.video(it) }, media, label,
@@ -80,6 +94,7 @@ internal class YouTubePlayback(context: Context, private val catalog: YouTubeCat
         info: StreamInfo,
         video: Video,
         maxHeight: Int,
+        forFile: Boolean,
     ): Pair<MediaSource, String> {
         val item = MediaItem.Builder().setMediaId(video.id).setMediaMetadata(
             MediaMetadata.Builder().setTitle(video.title).setArtist(video.channelName)
@@ -90,15 +105,20 @@ internal class YouTubePlayback(context: Context, private val catalog: YouTubeCat
                 .createMediaSource(item.setUri(info.hlsUrl).build()) to "HLS"
         }
         val best = info.videoOnlyStreams.filter { it.height in 1..maxHeight }
+            .suitable(forFile) { it.codec.orEmpty().startsWith("avc1") }
             .maxWithOrNull(compareBy({ it.height }, { it.fps }, { it.bitrate }))
         if (best != null && best.deliveryMethod == DeliveryMethod.SABR) {
             val sabr = best.deliveryMethodInfo as YoutubeSabrInfo
-            val spec = SabrSessionHelper.createSourceSpec(info.id, best.itag, sabr)
+            val spec = SabrSessionHelper.createSourceSpec(info.id, best.itag, sabr, forFile)
             return SabrDashMediaSource(
                 appContext, item.setUri("sabr://${info.id}").build(), spec, 0,
             ) to "SABR ${best.height}p"
         }
-        val audio = info.audioStreams.maxByOrNull { it.averageBitrate }
+        val audio = info.audioStreams.suitable(forFile) { it.codec.orEmpty().startsWith("mp4a") }
+            .maxWithOrNull(
+                // Translated tracks have the same bitrate. The last one evens out the volume.
+                compareBy({ it.isOriginal }, { !it.isDrc }, { it.averageBitrate }),
+            )
         if (best != null && audio != null) {
             return MergingMediaSource(
                 progressive(best, item.setUri(best.content).build()),
@@ -109,6 +129,14 @@ internal class YouTubePlayback(context: Context, private val catalog: YouTubeCat
             ?: error("YouTube returned no playable streams")
         return progressive(muxed, item.setUri(muxed.content).build()) to "Direct ${muxed.height}p"
     }
+
+    /** Most videos have only one language, and then the track has no name. */
+    private val AudioStream.isOriginal: Boolean
+        get() = audioTrackName?.contains("original", ignoreCase = true) ?: true
+
+    /** The streams that belong in a file, or all of them if there are none. */
+    private fun <T> List<T>.suitable(forFile: Boolean, fits: (T) -> Boolean): List<T> =
+        if (forFile) filter(fits).ifEmpty { this } else this
 
     private fun progressive(stream: Stream, item: MediaItem): MediaSource {
         // Stream URLs only work with the headers of the client that requested them.

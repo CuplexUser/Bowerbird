@@ -36,8 +36,11 @@ class BackupTest {
             PlaylistRow(4, "Mine", at), PlaylistRow(7, "Empty", at, importedFrom = "yt:PL1"),
         )
         val items = listOf(PlaylistItemRow(4, "yt:v", 0), PlaylistItemRow(4, "yt:w", 1))
+        val searches = listOf(
+            SearchRow(SearchKind.VIDEOS, "wood \"joints\"", at), SearchRow(SearchKind.CHANNELS, "Ann", at),
+        )
         val saved = Backup(
-            channels, listOf(video), events, positions, impressions, playlists, items,
+            channels, listOf(video), events, positions, impressions, playlists, items, searches,
         ).toJson()
         val back = Backup.read(JSONObject(saved.toString()))
         assertEquals(playlists, back.playlists)
@@ -47,14 +50,16 @@ class BackupTest {
         assertEquals(events, back.events)
         assertEquals(positions, back.positions)
         assertEquals(impressions, back.impressions)
+        assertEquals(searches, back.searches)
     }
 
     @Test
-    fun `a backup from before there were playlists still works`() {
+    fun `a backup from before there were playlists and searches still works`() {
         val old = JSONObject()
         listOf("channels", "videos", "events", "positions", "impressions")
             .forEach { old.put(it, JSONArray()) }
         assertEquals(emptyList<PlaylistRow>(), Backup.read(old).playlists)
+        assertEquals(emptyList<SearchRow>(), Backup.read(old).searches)
     }
 
     @Test

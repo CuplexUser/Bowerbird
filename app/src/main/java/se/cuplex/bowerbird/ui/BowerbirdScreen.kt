@@ -3,6 +3,8 @@ package se.cuplex.bowerbird.ui
 import android.content.Intent
 import android.content.res.Configuration
 import androidx.activity.compose.BackHandler
+import androidx.activity.compose.rememberLauncherForActivityResult
+import androidx.activity.result.contract.ActivityResultContracts.CreateDocument
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.slideInVertically
 import androidx.compose.animation.slideOutVertically
@@ -23,6 +25,7 @@ import androidx.compose.material3.NavigationBarItem
 import androidx.compose.material3.NavigationRail
 import androidx.compose.material3.NavigationRailItem
 import androidx.compose.material3.Scaffold
+import androidx.compose.material3.SnackbarDuration
 import androidx.compose.material3.SnackbarHost
 import androidx.compose.material3.SnackbarHostState
 import androidx.compose.material3.SnackbarResult
@@ -39,6 +42,7 @@ import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.saveable.rememberSaveableStateHolder
 import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.platform.LocalContext
@@ -52,6 +56,8 @@ import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.launch
 import se.cuplex.bowerbird.BowerbirdApp
 import se.cuplex.bowerbird.R
+import se.cuplex.bowerbird.data.SearchKind
+import se.cuplex.bowerbird.download.exportName
 import se.cuplex.bowerbird.model.Channel
 import se.cuplex.bowerbird.model.Reaction
 import se.cuplex.bowerbird.model.Video
@@ -71,6 +77,7 @@ private const val HISTORY = "history"
 private const val SETTINGS = "settings"
 private const val CHANNELS = "channels"
 private const val PLAYLISTS = "playlists"
+private const val DOWNLOADS = "downloads"
 
 /** Followed by the number of the playlist, and its name on the next line. */
 private const val PLAYLIST = "playlist:"
@@ -101,10 +108,13 @@ internal fun BowerbirdScreen(
     var menu by remember { mutableStateOf<MenuTarget?>(null) }
     var saving by remember { mutableStateOf<Video?>(null) }
     var refreshing by remember { mutableStateOf(false) }
+    val channelSearches = remember { SearchHistory(app, SearchKind.CHANNELS) }
+    val videoSearches = remember { SearchHistory(app, SearchKind.VIDEOS) }
 
     val now by controller.state.collectAsStateWithLifecycle()
     val subscriptions by library.subscriptions.collectAsStateWithLifecycle(null)
     val positions by library.positions.collectAsStateWithLifecycle(emptyMap())
+    val downloads by library.downloads.collectAsStateWithLifecycle(null)
     val likes by remember {
         library.history.map { events ->
             events.filter { it.reaction == Reaction.LIKED }.map { it.video.id }.toSet()
@@ -158,6 +168,50 @@ internal fun BowerbirdScreen(
             ),
         )
     }
+    /** Replaces a message that is still there, because the latest is about what was just done. */
+    val tell = { text: String ->
+        scope.launch {
+            snackbar.currentSnackbarData?.dismiss()
+            snackbar.showSnackbar(text)
+        }
+        Unit
+    }
+    var exporting by remember { mutableStateOf<Video?>(null) }
+    val chooseFile = rememberLauncherForActivityResult(CreateDocument("video/mp4")) { target ->
+        val video = exporting
+        if (target != null && video != null) {
+            tell("Saving a copy")
+            app.scope.launch { tell(app.downloads.export(video, target)) }
+        }
+        exporting = null
+    }
+    val downloadActions = DownloadActions(
+        all = remember(downloads) { downloads.orEmpty().associateBy { it.video.id } },
+        progress = app.downloads.progress,
+        start = { video ->
+            app.downloads.add(video)
+            scope.launch {
+                snackbar.currentSnackbarData?.dismiss()
+                val answer = snackbar.showSnackbar(
+                    if (app.downloads.isWaitingForWifi) {
+                        "The download starts when you're on Wi-Fi"
+                    } else {
+                        "Downloading"
+                    },
+                    "View", duration = SnackbarDuration.Short,
+                )
+                if (answer == SnackbarResult.ActionPerformed) {
+                    if (pages.lastOrNull() != DOWNLOADS) pages = pages + DOWNLOADS
+                    onPlayerExpanded(false)
+                }
+            }
+        },
+        remove = { app.downloads.remove(it.id) },
+        export = {
+            exporting = it
+            chooseFile.launch(exportName(it.title))
+        },
+    )
     val actions = VideoActions(
         play = {
             controller.play(it)
@@ -209,6 +263,7 @@ internal fun BowerbirdScreen(
                 }
             }
         },
+        downloads = downloadActions,
     )
 
     BackHandler(pages.isNotEmpty() || tab != Tab.FOR_YOU) {
@@ -245,6 +300,7 @@ internal fun BowerbirdScreen(
                                     SETTINGS -> "Settings"
                                     CHANNELS -> "Channels"
                                     PLAYLISTS -> "Playlists"
+                                    DOWNLOADS -> "Downloads"
                                     RUMBLE_SIGN_IN, RUMBLE_CHECK -> "Rumble"
                                     else -> page.substringAfter('\n')
                                 },
@@ -285,7 +341,7 @@ internal fun BowerbirdScreen(
                             }
                         }
                     },
-                    snackbarHost = { SnackbarHost(snackbar) },
+                    snackbarHost = { if (!playerExpanded || now == null) SnackbarHost(snackbar) },
                 ) { padding ->
                     val page = pages.lastOrNull()
                     saved.SaveableStateProvider(page ?: tab.name) {
@@ -300,12 +356,17 @@ internal fun BowerbirdScreen(
                                 val order by app.settings.channelOrder.collectAsStateWithLifecycle()
                                 ChannelsScreen(
                                     channels, sources, order, app.settings::setChannelOrder,
-                                    openChannel, padding,
+                                    openChannel, channelSearches, padding,
                                 )
                             }
                             page == PLAYLISTS -> PlaylistsScreen(
                                 app, { pages = pages + "$PLAYLIST${it.id}\n${it.name}" },
+                                downloads, onDownloads = { pages = pages + DOWNLOADS },
                                 onConnect = { pages = pages + SETTINGS }, padding,
+                            )
+                            page == DOWNLOADS -> DownloadsScreen(
+                                downloads, app.downloads.progress, app.downloads.isWaitingForWifi,
+                                app.downloads::picture, actions, padding,
                             )
                             page != null && page.startsWith(PLAYLIST) -> {
                                 val id = page.substringBefore('\n').removePrefix(PLAYLIST)
@@ -345,7 +406,7 @@ internal fun BowerbirdScreen(
                                 },
                                 onFindChannels = { tab = Tab.SEARCH },
                                 onConnect = { pages = pages + SETTINGS }, sources,
-                                onCheck = { pages = pages + RUMBLE_CHECK },
+                                onCheck = { pages = pages + RUMBLE_CHECK }, videoSearches,
                             )
                         }
                     }
@@ -387,6 +448,7 @@ internal fun BowerbirdScreen(
                     },
                     save = { saving = it },
                     share = share,
+                    downloads = downloadActions,
                 ),
                 videos = actions,
                 comments = comments,
@@ -404,9 +466,13 @@ internal fun BowerbirdScreen(
                 ),
             )
         }
+        // The player covers the usual place for messages.
+        if (playerExpanded && now != null) {
+            SnackbarHost(snackbar, Modifier.align(Alignment.BottomCenter).navigationBarsPadding())
+        }
     }
     menu?.let { VideoMenu(it, menuActions) { menu = null } }
-    saving?.let { SaveSheet(it, library) { saving = null } }
+    saving?.let { SaveSheet(it, app, tell) { saving = null } }
 }
 
 @Composable
@@ -428,6 +494,7 @@ private fun TabContent(
     onConnect: () -> Unit,
     sources: List<VideoSource>,
     onCheck: () -> Unit,
+    searches: SearchHistory,
 ) = when (tab) {
     Tab.FOR_YOU -> FeedScreen(
         forYou, FeedKind.FOR_YOU, actions, padding, onFindChannels, onConnect,
@@ -453,7 +520,9 @@ private fun TabContent(
             onConnect,
         )
     }
-    Tab.SEARCH -> SearchScreen(search, sources, onCheck, subscribedIds, setSubscribed, actions, padding)
+    Tab.SEARCH -> SearchScreen(
+        search, sources, onCheck, subscribedIds, setSubscribed, searches, actions, padding,
+    )
 }
 
 @OptIn(ExperimentalMaterial3Api::class)

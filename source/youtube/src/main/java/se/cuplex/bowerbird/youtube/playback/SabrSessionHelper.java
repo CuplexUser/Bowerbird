@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: GPL-3.0-only
 // Ported from PipePipeClient (5c0c1cc): app/src/main/java/org/schabi/newpipe/player/datasource/SabrSessionHelper.java
-// Changes for Bowerbird: Media3 instead of ExoPlayer 2, no settings or login dependencies.
+// Changes for Bowerbird: Media3 instead of ExoPlayer 2, no settings or login dependencies,
+// and a preference for AAC sound when the video is saved to a file.
 
 package se.cuplex.bowerbird.youtube.playback;
 
@@ -45,13 +46,14 @@ public final class SabrSessionHelper {
     @NonNull
     public static SabrSourceSpec createSourceSpec(@NonNull final String videoId,
                                                   final int preferredVideoItag,
-                                                  @Nullable final YoutubeSabrInfo extractorInfo)
+                                                  @Nullable final YoutubeSabrInfo extractorInfo,
+                                                  final boolean preferAac)
             throws IOException, ExtractionException {
         if (!isUsableExtractorInfo(extractorInfo, videoId)) {
             throw new IOException("SABR extractor info is missing for " + videoId);
         }
         final YoutubeSabrInfo info = Objects.requireNonNull(extractorInfo);
-        final AudioSelection audio = selectAudioGroup(info);
+        final AudioSelection audio = selectAudioGroup(info, preferAac);
         final YoutubeSabrInfo.Format preferredVideo = pickVideoFormat(info, preferredVideoItag);
         if (audio == null || preferredVideo == null) {
             throw new IOException("Could not select SABR formats for " + videoId);
@@ -93,11 +95,14 @@ public final class SabrSessionHelper {
 
     /** Prefers the original language, no dynamic range compression, then the highest bitrate. */
     @Nullable
-    private static AudioSelection selectAudioGroup(@NonNull final YoutubeSabrInfo info) {
+    private static AudioSelection selectAudioGroup(@NonNull final YoutubeSabrInfo info,
+                                                   final boolean preferAac) {
         YoutubeSabrInfo.Format best = null;
         final Comparator<YoutubeSabrInfo.Format> preference = Comparator
                 .comparing(YoutubeSabrInfo.Format::isOriginalAudio)
                 .thenComparing(format -> !format.isDrc())
+                .thenComparing(format -> preferAac && format.getMimeType() != null
+                        && format.getMimeType().contains("mp4a"))
                 .thenComparingInt(YoutubeSabrInfo.Format::getBitrate);
         for (final YoutubeSabrInfo.Format format : info.getFormats()) {
             if (format.isAudio() && (best == null || preference.compare(format, best) > 0)) {

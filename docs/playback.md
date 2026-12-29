@@ -7,6 +7,7 @@
 - [Only the sound](#only-the-sound)
 - [In the background](#in-the-background)
 - [Queues](#queues)
+- [Downloads](#downloads)
 - [Watch time and resuming](#watch-time-and-resuming)
 - [YouTube](#youtube)
 - [Rumble](#rumble)
@@ -30,8 +31,9 @@ that gets its data is up to the source.
 ## From a tap to a picture
 
 1. `play(video)` shows the player page at once, with the title that is already known.
-2. The controller calls `source.open(videoId, attempt = 0, maxHeight)`. The source fetches the details
-   and the stream addresses.
+2. If the video was [downloaded](#downloads), its file is played. Otherwise, the controller calls
+   `source.open(videoId, attempt = 0, maxHeight)`. The source fetches the details and the stream
+   addresses.
 3. The player starts at the saved position, or at the beginning. Live streams start live.
 4. The viewing is written to the history, and related videos are stored for
    [New to you](recommendations.md#finding-new-channels).
@@ -94,6 +96,28 @@ Playing from a playlist creates a queue. At the end of a video, the next one sta
 be played is skipped, in the direction you were going, but after two in a row the player stops and
 shows the error. Something else is wrong then, and going on would only lose your place.
 
+## Downloads
+
+The parts are in [`download`](../app/src/main/java/se/cuplex/bowerbird/download).
+
+1. The table `downloads` is the queue. `DownloadWorker` takes one video after another, with a
+   notification, also while the app is closed. By default it waits for Wi-Fi.
+2. `Downloads` opens the video like the player does, with the same attempts, but with `forFile = true`.
+   The source then prefers H.264 and AAC, which every MP4 player knows.
+3. `writeVideo` gives the `MediaSource` to Media3's `Transformer`, which copies picture and sound into one
+   MP4. Normally nothing is encoded again, so this is as fast as the network. It also means that every
+   source that can be played can be downloaded, without code of its own.
+
+The files are in the app's private storage, with the picture of the video next to each. Android deletes
+them with the app, and they aren't in the backup. "Save a copy as a file" puts one where you want it.
+
+- **An interrupted download starts over,** because half an MP4 can't be continued. Until it is complete,
+  the file ends in `.part`. What is left of those is deleted when the next download starts.
+- **Without a network,** the queue waits. Any other error leads to the next attempt, and after the last
+  one the page shows the reason.
+- **A file that can't be played** is skipped, and the video is streamed.
+- **Live streams** can't be downloaded.
+
 ## Watch time and resuming
 
 The controller counts the seconds that really played, so seeking and pausing don't add any. Every 10
@@ -113,6 +137,10 @@ fork of the one in NewPipe. It is a git submodule in `third_party`.
 |---|---|---|
 | 0 | `SABR` | YouTube's own protocol, up to the chosen size |
 | 1 | `DIRECT` | Plain addresses for picture and sound, or one file with both |
+
+[Downloads](#downloads) try them the other way around. SABR sends a video in steps, at the pace of a player,
+and took several times as long for a whole one. Plain addresses are also what
+[yt-dlp](https://github.com/yt-dlp/yt-dlp) uses.
 
 Live streams use HLS in both cases. The names of the YouTube clients that each method pretends to be are
 in the enum `YouTubeClient`. When YouTube blocks one, that is the first thing to look at.
@@ -163,7 +191,7 @@ The addresses come from the page that Rumble offers for embedding a video on oth
 The details of a video say how it is being streamed, such as "SABR 1080p". For more, connect the phone:
 
 ```sh
-adb logcat -s BowerbirdPlayer SabrDashMediaSource SabrMediaBridge WebViewJsDecoder
+adb logcat -s BowerbirdPlayer BowerbirdDownloads SabrDashMediaSource SabrMediaBridge WebViewJsDecoder
 ```
 
 `BowerbirdPlayer` writes one line for every attempt that fails, with the reason, and one for what is

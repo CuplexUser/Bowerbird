@@ -8,6 +8,7 @@ import androidx.compose.animation.animateContentSize
 import androidx.compose.animation.core.Animatable
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -28,6 +29,7 @@ import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.lazy.rememberLazyListState
+import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.AssistChip
 import androidx.compose.material3.Button
@@ -99,6 +101,7 @@ internal class PlayerActions(
     val setLiked: (Video, Boolean) -> Unit,
     val save: (Video) -> Unit,
     val share: (Video) -> Unit,
+    val downloads: DownloadActions,
 )
 
 /** What the chat next to a stream needs. */
@@ -421,7 +424,7 @@ private fun About(
         }
         item {
             Row(
-                Modifier.padding(horizontal = 16.dp),
+                Modifier.horizontalScroll(rememberScrollState()).padding(horizontal = 16.dp),
                 horizontalArrangement = Arrangement.spacedBy(8.dp),
             ) {
                 FilterChip(
@@ -438,6 +441,7 @@ private fun About(
                         )
                     },
                 )
+                if (!video.isLive) DownloadChip(video, player.downloads)
                 AssistChip(
                     { player.share(video) }, { Text("Share") },
                     leadingIcon = {

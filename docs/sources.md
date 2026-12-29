@@ -61,6 +61,9 @@ and for timeouts.
 **`open` must return null at some point.** After an exception, the player tries the next `attempt`. A
 source that throws for every number would be asked forever.
 
+**Prefer H.264 and AAC when `forFile` is true.** The stream is then [downloaded](playback.md#downloads) into
+an MP4, and those can be copied into it as they are. Ignore it if there is nothing to choose from.
+
 **Set `mediaId`, title, artist and artwork** on the `MediaItem`. The notification shows them.
 
 **Fill in what the site tells you.** The recommendations use these fields of `Video`:

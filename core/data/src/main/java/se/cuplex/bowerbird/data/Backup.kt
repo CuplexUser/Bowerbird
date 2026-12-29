@@ -14,6 +14,7 @@ internal class Backup(
     val impressions: List<ImpressionRow>,
     val playlists: List<PlaylistRow>,
     val playlistItems: List<PlaylistItemRow>,
+    val searches: List<SearchRow>,
 ) {
     fun toJson(): JSONObject = JSONObject()
         .put(
@@ -72,6 +73,12 @@ internal class Backup(
                     )
             },
         )
+        .put(
+            "searches",
+            searches.toArray {
+                put("kind", it.kind.name).put("text", it.text).put("at", it.at.toEpochMilli())
+            },
+        )
 
     companion object {
         /** Throws a JSONException if anything that matters is missing. */
@@ -79,6 +86,8 @@ internal class Backup(
             val now = Instant.now()
             // Backups from before version 0.3.0 have none.
             val playlists = if (saved.has("playlists")) saved.rows("playlists") { this } else emptyList()
+            // Older backups have none.
+            val searches = if (saved.has("searches")) saved.rows("searches") { this } else emptyList()
             return Backup(
                 saved.rows("channels") {
                     ChannelRow(
@@ -126,6 +135,11 @@ internal class Backup(
                     List(videos.length()) { index ->
                         PlaylistItemRow(it.getLong("id"), videos.getString(index), index)
                     }
+                },
+                searches.mapNotNull {
+                    val kind = SearchKind.entries.find { kind -> kind.name == it.getString("kind") }
+                        ?: return@mapNotNull null
+                    SearchRow(kind, it.getString("text"), Instant.ofEpochMilli(it.getLong("at")))
                 },
             )
         }

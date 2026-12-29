@@ -18,14 +18,17 @@ history on your phone. It is named after the bird that collects things it likes.
 - **New to you:** recommendations from channels you don't subscribe to, found through videos
   you enjoyed.
 - **Subscriptions:** a plain chronological list, with no algorithm.
-- **Channels:** all your subscriptions on one page, by newest video, most watched, name, or when you
-  added them.
+- **Channels:** all your subscriptions on one page, by newest video, last watched, most watched, name,
+  or when you added them.
 - **Live:** what your channels are streaming now, and popular streams from both sites.
 - **Live chat** with channel emotes. Messages that moderators remove disappear here too. You can
   write yourself, hide people or words, and read the recorded chat of past YouTube streams.
 - **Comments and likes** of YouTube videos. Tap a time in a comment to jump there.
 - **YouTube and Rumble** in the same feeds. Rumble can be turned off.
-- **Search, channel pages and history.** You can remove single videos or everything.
+- **Search, channel pages and history.** You can remove single videos or everything. The same goes for
+  your recent searches, which are kept separately for videos and for your channels.
+- **Downloads** to watch without internet, by default only on Wi-Fi and up to 720p. You can save a copy
+  as an ordinary MP4 file.
 - **Just listen:** the Listen button leaves the picture out, and with the screen off that happens by
   itself. An hour of YouTube then takes about 55 MB. The picture isn't even downloaded, except on
   Rumble, where the sound comes with the smallest picture there is.
@@ -36,7 +39,7 @@ history on your phone. It is named after the bird that collects things it likes.
   doesn't let apps read.
 - **Why am I seeing this?** shows the real numbers behind every recommendation.
 - Settings for how much of For you comes from new channels, for hiding Shorts, and for pausing
-  the watch history.
+  the history.
 - Up to 1080p, with separate limits for Wi-Fi and mobile data in the settings.
 - Light, dark and nearly black themes, also in the colors of your wallpaper.
 - Opens YouTube and Rumble links that you tap or share.
@@ -54,7 +57,9 @@ Subscribing in the app doesn't change your account, and videos are played withou
 The YouTube feeds, playback, listening, playlists with their import, the themes and account sync
 were tested on a Galaxy S22+ with Android 16 on December 27, 2026, and so was reading YouTube's
 live chat. Rumble, backup, reordering playlists, the NewPipe import, the error screen and the
-update check were tested on an emulator with Android 14 on the same day.
+update check were tested on an emulator with Android 14 on the same day. Downloads from Rumble, recent
+searches, and choosing playlists were tested there on December 29, and downloads from YouTube on the
+phone.
 
 Not tried in the app yet:
 

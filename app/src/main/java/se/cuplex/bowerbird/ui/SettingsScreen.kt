@@ -31,6 +31,7 @@ import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import kotlinx.coroutines.launch
 import se.cuplex.bowerbird.BowerbirdApp
 import se.cuplex.bowerbird.Settings
 import se.cuplex.bowerbird.Shade
@@ -56,6 +57,7 @@ internal fun SettingsScreen(
     )
     QualityChoice("On Wi-Fi", app.settings.wifiHeight)
     QualityChoice("On mobile data", app.settings.mobileHeight)
+    DownloadSettings(app)
     val floating by app.settings.floatingWindow.collectAsStateWithLifecycle()
     Heading("Leaving the app")
     Choice(
@@ -70,6 +72,25 @@ internal fun SettingsScreen(
     BackupSection(app)
     AboutSection(app)
     Spacer(Modifier.height(32.dp))
+}
+
+@Composable
+private fun DownloadSettings(app: BowerbirdApp) {
+    val wifiOnly by app.settings.downloadOnWifiOnly.collectAsStateWithLifecycle()
+    Heading("Downloads")
+    QualityChoice("Highest quality", app.settings.downloadHeight)
+    Choice(
+        "Only on Wi-Fi",
+        if (wifiOnly) {
+            "Downloads wait until the phone is on Wi-Fi"
+        } else {
+            "Downloads also use mobile data"
+        },
+        wifiOnly,
+    ) {
+        app.settings.setDownloadOnWifiOnly(it)
+        app.scope.launch { app.downloads.networkChoiceChanged() }
+    }
 }
 
 @Composable
@@ -127,8 +148,9 @@ private fun RecommendationSettings(settings: Settings) {
         "Hide Shorts", "In the feeds and in Subscriptions", feed.hideShorts,
     ) { settings.setFeed(feed.copy(hideShorts = it)) }
     Choice(
-        "Save watch history",
-        "When this is off, what you watch isn't remembered and doesn't change your feeds",
+        "Save history",
+        "When this is off, what you watch and search for isn't remembered and doesn't change " +
+            "your feeds",
         saveHistory, settings::setSaveHistory,
     )
 }

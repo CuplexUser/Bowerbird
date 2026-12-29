@@ -20,9 +20,13 @@ import java.time.Instant
     entities = [
         VideoRow::class, ChannelRow::class, EventRow::class, ImpressionRow::class,
         PositionRow::class, SeedRow::class, PlaylistRow::class, PlaylistItemRow::class,
+        SearchRow::class, DownloadRow::class,
     ],
-    version = 3,
-    autoMigrations = [AutoMigration(from = 1, to = 2), AutoMigration(from = 2, to = 3)],
+    version = 4,
+    autoMigrations = [
+        AutoMigration(from = 1, to = 2), AutoMigration(from = 2, to = 3),
+        AutoMigration(from = 3, to = 4),
+    ],
 )
 @TypeConverters(Converters::class)
 internal abstract class BowerbirdDatabase : RoomDatabase() {
@@ -174,7 +178,10 @@ internal abstract class LibraryDao {
             AND v.publishedAt <= CAST(strftime('%s', 'now') AS INTEGER) * 1000) AS newestAt,
         (SELECT COUNT(DISTINCT e.videoId) FROM events e JOIN videos w ON w.id = e.videoId
             WHERE w.channelId = c.id AND e.reaction = 'NONE' AND e.at > :watchedSince
-            AND (e.watchedSeconds IS NULL OR e.watchedSeconds >= 30)) AS watched
+            AND (e.watchedSeconds IS NULL OR e.watchedSeconds >= 30)) AS watched,
+        (SELECT MAX(e.at) FROM events e JOIN videos w ON w.id = e.videoId
+            WHERE w.channelId = c.id AND e.reaction = 'NONE'
+            AND (e.watchedSeconds IS NULL OR e.watchedSeconds >= 30)) AS lastWatchedAt
         FROM channels c WHERE c.subscribedAt IS NOT NULL""",
     )
     abstract fun subscriptionDetails(watchedSince: Instant): Flow<List<SubscriptionRow>>
@@ -336,6 +343,77 @@ internal abstract class LibraryDao {
     @Query("DELETE FROM playlists")
     protected abstract suspend fun deleteAllPlaylists()
 
+    // Searches
+
+    @Query("SELECT text FROM searches WHERE kind = :kind ORDER BY at DESC")
+    abstract fun searches(kind: SearchKind): Flow<List<String>>
+
+    /** Puts a search at the top, and forgets the oldest when there are more than [keep]. */
+    @Transaction
+    open suspend fun addSearch(search: SearchRow, keep: Int) {
+        // The same words with other capital letters are the same search.
+        deleteSearch(search.kind, search.text)
+        saveSearches(listOf(search))
+        pruneSearches(search.kind, keep)
+    }
+
+    @Upsert
+    protected abstract suspend fun saveSearches(searches: List<SearchRow>)
+
+    @Query("DELETE FROM searches WHERE kind = :kind AND text = :text COLLATE NOCASE")
+    abstract suspend fun deleteSearch(kind: SearchKind, text: String)
+
+    @Query("DELETE FROM searches WHERE kind = :kind")
+    abstract suspend fun deleteSearches(kind: SearchKind)
+
+    @Query(
+        """DELETE FROM searches WHERE kind = :kind AND text NOT IN
+        (SELECT text FROM searches WHERE kind = :kind ORDER BY at DESC LIMIT :keep)""",
+    )
+    protected abstract suspend fun pruneSearches(kind: SearchKind, keep: Int)
+
+    @Query("SELECT * FROM searches")
+    abstract suspend fun allSearches(): List<SearchRow>
+
+    @Query("DELETE FROM searches")
+    protected abstract suspend fun deleteAllSearches()
+
+    // Downloads
+
+    @Transaction
+    @Query("$DOWNLOADS ORDER BY d.addedAt DESC")
+    abstract fun downloads(): Flow<List<DownloadWithVideo>>
+
+    @Transaction
+    @Query("$DOWNLOADS WHERE d.videoId = :videoId")
+    abstract suspend fun download(videoId: String): DownloadWithVideo?
+
+    @Transaction
+    @Query("$DOWNLOADS WHERE d.state = 'WAITING' ORDER BY d.addedAt LIMIT 1")
+    abstract suspend fun nextDownload(): DownloadWithVideo?
+
+    @Query("SELECT EXISTS (SELECT 1 FROM downloads WHERE videoId = :videoId)")
+    abstract fun isDownload(videoId: String): Flow<Boolean>
+
+    @Upsert
+    abstract suspend fun saveDownload(download: DownloadRow)
+
+    /** Changes nothing if the user has removed it in the meantime. */
+    @Query(
+        """UPDATE downloads SET state = :state, bytes = :bytes, description = :description,
+        error = :error WHERE videoId = :videoId""",
+    )
+    abstract suspend fun endDownload(
+        videoId: String,
+        state: DownloadState,
+        bytes: Long?,
+        description: String?,
+        error: String?,
+    ): Int
+
+    @Query("DELETE FROM downloads WHERE videoId = :videoId")
+    abstract suspend fun deleteDownload(videoId: String)
+
     // Backup
 
     @Transaction
@@ -347,6 +425,7 @@ internal abstract class LibraryDao {
         deleteAllDiscoveries()
         deleteAllChannels()
         deleteAllPlaylists()
+        deleteAllSearches()
         backup.videos.chunked(500).forEach { addUnknownVideos(it) }
         saveChannels(backup.channels)
         addEvents(backup.events)
@@ -354,6 +433,7 @@ internal abstract class LibraryDao {
         backup.positions.forEach { savePosition(it) }
         addPlaylists(backup.playlists)
         addPlaylistItems(backup.playlistItems)
+        saveSearches(backup.searches)
     }
 
     @Query("DELETE FROM channels")
@@ -368,9 +448,17 @@ internal abstract class LibraryDao {
     @Query(
         """DELETE FROM videos WHERE updatedAt < :before
         AND id NOT IN (SELECT videoId FROM events)
-        AND id NOT IN (SELECT videoId FROM playlist_items)""",
+        AND id NOT IN (SELECT videoId FROM playlist_items)
+        AND id NOT IN (SELECT videoId FROM downloads)""",
     )
     abstract suspend fun pruneVideos(before: Instant)
+
+    private companion object {
+        const val DOWNLOADS = """SELECT d.videoId AS download_videoId,
+            d.addedAt AS download_addedAt, d.state AS download_state, d.bytes AS download_bytes,
+            d.description AS download_description, d.error AS download_error, v.*
+            FROM downloads d JOIN videos v ON v.id = d.videoId"""
+    }
 }
 
 internal fun merge(known: VideoRow?, new: VideoRow, datesAreExact: Boolean): VideoRow {

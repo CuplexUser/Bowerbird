@@ -13,6 +13,7 @@ import se.cuplex.bowerbird.account.AccountSync
 import se.cuplex.bowerbird.account.RumbleSync
 import se.cuplex.bowerbird.account.SyncWorker
 import se.cuplex.bowerbird.data.Library
+import se.cuplex.bowerbird.download.Downloads
 import se.cuplex.bowerbird.model.Video
 import se.cuplex.bowerbird.player.PlayerController
 import se.cuplex.bowerbird.player.PlayerOwner
@@ -41,8 +42,9 @@ class BowerbirdApp : Application(), PlayerOwner {
     val account: AccountSync by lazy { AccountSync(this, library) }
     val rumble by lazy { RumbleSync(this, rumbleAccount, rumbleSource, library) }
     internal val updates by lazy { Updates(this) }
+    val downloads by lazy { Downloads(this) }
     override val playerController by lazy {
-        PlayerController(this, sources, WatchRecorder()) { onMobileData ->
+        PlayerController(this, sources, WatchRecorder(), downloads::open) { onMobileData ->
             if (onMobileData) settings.mobileHeight.value else settings.wifiHeight.value
         }
     }
@@ -52,7 +54,10 @@ class BowerbirdApp : Application(), PlayerOwner {
         // The page that shows an error runs apart from the rest, so that it always works.
         if (ErrorReport.isErrorProcess(this)) return
         ErrorReport.watch(this)
-        scope.launch { library.prune() }
+        scope.launch {
+            library.prune()
+            downloads.resume()
+        }
         SyncWorker.schedule(this)
     }
 

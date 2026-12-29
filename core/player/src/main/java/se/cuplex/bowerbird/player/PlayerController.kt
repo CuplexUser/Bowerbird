@@ -58,6 +58,8 @@ class PlayerController(
     private val context: Context,
     private val sources: Map<String, VideoSource>,
     private val listener: WatchListener,
+    /** The video from a file on the phone, or null when it has to be streamed. */
+    private val openSaved: suspend (Video) -> OpenedVideo?,
     /** The largest picture height to load, given whether the phone is on mobile data. */
     private val maxHeight: (onMobileData: Boolean) -> Int,
 ) {
@@ -83,6 +85,10 @@ class PlayerController(
     private var loading: Job? = null
     private var attempt = 0
     private var refreshed = false
+    private var isFile = false
+
+    /** Set when the file on the phone turned out to be unusable. */
+    private var skipFile = false
     private var watchedMsAtLoad = 0L
     private var watchedMs = 0L
 
@@ -162,6 +168,7 @@ class PlayerController(
         watchedMs = 0
         attempt = 0
         refreshed = false
+        skipFile = false
         load(video, startMs = null, keepSession)
     }
 
@@ -241,9 +248,12 @@ class PlayerController(
         height = maxHeight
         loading = scope.launch {
             var failure: Exception? = null
+            isFile = false
             while (true) {
                 val opened = try {
-                    source.open(video.id, attempt, maxHeight)
+                    val saved = if (skipFile) null else openSaved(video)
+                    isFile = saved != null
+                    saved ?: source.open(video.id, attempt, maxHeight)
                 } catch (e: CancellationException) {
                     throw e
                 } catch (e: Exception) {
@@ -274,9 +284,22 @@ class PlayerController(
                 player.play()
                 failedInARow = 0
                 connectService()
+                if (isFile && isOnline()) addRelated(source, opened)
                 return@launch
             }
         }
+    }
+
+    /** A file doesn't know what goes with it, so that comes later. */
+    private suspend fun addRelated(source: VideoSource, opened: OpenedVideo) {
+        val related = try {
+            source.related(opened.video.id)
+        } catch (e: CancellationException) {
+            throw e
+        } catch (_: Exception) {
+            return // The video plays without.
+        }
+        _state.update { if (it?.opened === opened) it.copy(opened = opened.with(related)) else it }
     }
 
     private fun isOnline() =
@@ -293,7 +316,10 @@ class PlayerController(
     private fun recover(error: PlaybackException) {
         Log.w(TAG, "player error ${error.errorCodeName}", error)
         val current = _state.value ?: return
-        if (error.errorCode == PlaybackException.ERROR_CODE_BEHIND_LIVE_WINDOW) {
+        if (isFile) {
+            skipFile = true
+            load(current.video, player.currentPosition)
+        } else if (error.errorCode == PlaybackException.ERROR_CODE_BEHIND_LIVE_WINDOW) {
             player.seekToDefaultPosition()
             player.prepare()
         } else if (error.errorCode == PlaybackException.ERROR_CODE_IO_NETWORK_CONNECTION_FAILED) {

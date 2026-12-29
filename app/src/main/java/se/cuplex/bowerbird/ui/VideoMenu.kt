@@ -52,6 +52,7 @@ internal class MenuActions(
     val share: (Video) -> Unit,
     val react: (Video, Reaction) -> Unit,
     val block: (Video) -> Unit,
+    val downloads: DownloadActions,
 )
 
 @OptIn(ExperimentalMaterial3Api::class)
@@ -82,6 +83,7 @@ internal fun VideoMenu(target: MenuTarget, actions: MenuActions, onDismiss: () -
             target.onRemoveFromPlaylist?.let {
                 MenuItem(R.drawable.ic_delete, "Remove from this playlist", run(it))
             }
+            DownloadMenuItems(video, actions.downloads, ::run)
             MenuItem(R.drawable.ic_share, "Share", run { actions.share(video) })
             target.onRemoveFromHistory?.let {
                 MenuItem(R.drawable.ic_delete, "Remove from history", run(it))

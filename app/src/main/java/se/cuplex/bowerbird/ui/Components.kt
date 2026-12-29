@@ -156,6 +156,8 @@ internal fun VideoRow(
     progress: Float? = null,
     /** Takes the place of the menu button. The row can't be tapped then. */
     handle: (@Composable () -> Unit)? = null,
+    note: String? = null,
+    noteIsError: Boolean = false,
 ) {
     Row(
         modifier.fillMaxWidth()
@@ -171,6 +173,17 @@ internal fun VideoRow(
             )
             Spacer(Modifier.height(2.dp))
             VideoFacts(video)
+            if (note != null) {
+                Text(
+                    note, Modifier.padding(top = 2.dp), maxLines = 3, overflow = TextOverflow.Ellipsis,
+                    style = MaterialTheme.typography.bodySmall,
+                    color = if (noteIsError) {
+                        MaterialTheme.colorScheme.error
+                    } else {
+                        MaterialTheme.colorScheme.tertiary
+                    },
+                )
+            }
         }
         if (handle != null) handle() else MenuButton(onMenu)
     }

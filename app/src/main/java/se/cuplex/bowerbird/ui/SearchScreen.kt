@@ -1,24 +1,20 @@
 package se.cuplex.bowerbird.ui
 
-import androidx.compose.foundation.clickable
+import androidx.activity.compose.BackHandler
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
-import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.grid.GridCells
 import androidx.compose.foundation.lazy.grid.LazyVerticalGrid
 import androidx.compose.foundation.lazy.grid.items
 import androidx.compose.foundation.lazy.grid.rememberLazyGridState
-import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.text.KeyboardActions
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
-import androidx.compose.material3.ListItem
-import androidx.compose.material3.ListItemDefaults
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextField
@@ -33,6 +29,7 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusRequester
+import androidx.compose.ui.focus.focusTarget
 import androidx.compose.ui.focus.onFocusChanged
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalFocusManager
@@ -53,10 +50,8 @@ internal fun SearchField(
     placeholder: String,
     modifier: Modifier = Modifier,
     onClear: () -> Unit = {},
-    /** Null when the results follow every letter. */
-    onSearch: (() -> Unit)? = null,
+    onSearch: () -> Unit,
 ) {
-    val keyboard = LocalSoftwareKeyboardController.current
     TextField(
         text, onChange,
         Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 8.dp).then(modifier),
@@ -79,7 +74,7 @@ internal fun SearchField(
             unfocusedIndicatorColor = Color.Transparent,
         ),
         keyboardOptions = KeyboardOptions(imeAction = ImeAction.Search),
-        keyboardActions = KeyboardActions { if (onSearch == null) keyboard?.hide() else onSearch() },
+        keyboardActions = KeyboardActions { onSearch() },
     )
 }
 
@@ -90,10 +85,12 @@ internal fun SearchScreen(
     onCheck: () -> Unit,
     subscribed: Set<String>,
     onSubscribed: (Channel, Boolean) -> Unit,
+    history: SearchHistory,
     actions: VideoActions,
     padding: PaddingValues,
 ) {
     val state by model.state.collectAsStateWithLifecycle()
+    val searches by remember(history) { history.searches }.collectAsStateWithLifecycle(emptyList())
     val source by model.source.collectAsStateWithLifecycle()
     // The chosen site can be turned off in the settings.
     LaunchedEffect(sources) {
@@ -106,11 +103,13 @@ internal fun SearchScreen(
     val submit = { text: String ->
         keyboard?.hide()
         focus.clearFocus()
+        history.add(text)
         model.search(text)
     }
     LaunchedEffect(Unit) { if (state.results == null) field.requestFocus() }
 
-    Column(Modifier.fillMaxSize().padding(padding)) {
+    // Takes the focus when a sheet closes, or the field would get it and open the keyboard.
+    Column(Modifier.fillMaxSize().padding(padding).focusTarget()) {
         SearchField(
             state.query, model::type, "Search ${source.name}",
             Modifier.focusRequester(field).onFocusChanged { typing = it.isFocused },
@@ -122,16 +121,14 @@ internal fun SearchScreen(
             }
         }
         val results = state.results
+        val recent = searches.matching(state.query)
+        val choosing = typing && (recent.isNotEmpty() || state.suggestions.isNotEmpty())
+        // Goes back to the results that are still there below.
+        BackHandler(choosing && results != null) { focus.clearFocus() }
         when {
-            typing && state.suggestions.isNotEmpty() -> LazyColumn {
-                items(state.suggestions) { text ->
-                    ListItem(
-                        { Text(text) }, Modifier.clickable { submit(text) },
-                        leadingContent = { Icon(painterResource(R.drawable.ic_search), null) },
-                        colors = ListItemDefaults.colors(containerColor = Color.Transparent),
-                    )
-                }
-            }
+            choosing -> SearchList(
+                recent, state.suggestions, isComplete = state.query.isBlank(), history, submit,
+            )
             results == null -> Unit
             results.isEmpty() && state.needsCheck -> Message(
                 "Rumble wants to check something",

@@ -120,30 +120,36 @@ class RumbleSource internal constructor(
     private fun Paged<Video>.onlyLive(): Paged<Video> =
         Paged(items.filter { it.isLive }, more?.let { load -> { load().onlyLive() } })
 
-    override suspend fun open(videoId: String, attempt: Int, maxHeight: Int): OpenedVideo? =
-        coroutineScope {
-            if (attempt > 1) return@coroutineScope null
-            val page = load(videoId)
-            val related = async {
-                try {
-                    related(page)
-                } catch (e: CancellationException) {
-                    throw e
-                } catch (_: Exception) {
-                    emptyList()
-                }
+    override suspend fun open(
+        videoId: String,
+        attempt: Int,
+        maxHeight: Int,
+        forFile: Boolean,
+    ): OpenedVideo? = coroutineScope {
+        if (attempt > 1) return@coroutineScope null
+        val page = load(videoId)
+        val related = async {
+            try {
+                if (forFile) emptyList() else related(page)
+            } catch (e: CancellationException) {
+                throw e
+            } catch (_: Exception) {
+                emptyList()
             }
-            val streams = work(page("/embed/${page.embedId}/")) { RumblePages.streams(it) }
-            val video = page.video.copy(isLive = streams.isLive)
-            val (media, label) = media(video, streams, attempt, maxHeight)
-                ?: return@coroutineScope null
-            OpenedVideo(video, page.channel, page.description, related.await(), media, label)
         }
+        val streams = work(page("/embed/${page.embedId}/")) { RumblePages.streams(it) }
+        val video = page.video.copy(isLive = streams.isLive)
+        // The list with all sizes leaves the choice to the player, so a file comes from it last.
+        val method = if (forFile && streams.files.isNotEmpty()) 1 - attempt else attempt
+        val (media, label) = media(video, streams, method, maxHeight)
+            ?: return@coroutineScope null
+        OpenedVideo(video, page.channel, page.description, related.await(), media, label)
+    }
 
     private fun media(
         video: Video,
         streams: RumbleStreams,
-        attempt: Int,
+        method: Int,
         maxHeight: Int,
     ): Pair<MediaSource, String>? {
         val http = DefaultHttpDataSource.Factory().setUserAgent(userAgent())
@@ -157,7 +163,7 @@ class RumbleSource internal constructor(
         val hls = streams.hls
         val file = streams.files.firstOrNull { it.height <= maxHeight }
             ?: streams.files.lastOrNull()
-        if (attempt == 0 && hls != null) {
+        if (method == 0 && hls != null) {
             return HlsMediaSource.Factory(http).createMediaSource(item(hls)) to "HLS"
         }
         if (file == null) return null

@@ -167,7 +167,12 @@ brings the details. Put them back into the order of the search, as `claim_search
 The easiest case is a site with one stream address. `open` then only has one method:
 
 ```kotlin
-override suspend fun open(videoId: String, attempt: Int, maxHeight: Int): OpenedVideo? {
+override suspend fun open(
+    videoId: String,
+    attempt: Int,
+    maxHeight: Int,
+    forFile: Boolean,
+): OpenedVideo? {
     if (attempt > 0) return null // There is only one way to play these.
     val claim = resolve(videoId)
     val video = OdyseeClaims.video(claim)
@@ -192,6 +197,7 @@ override suspend fun open(videoId: String, attempt: Int, maxHeight: Int): Opened
 A few things in there apply to every site:
 
 - `attempt > 0` returns null. With a second method, it would be `attempt > 1`.
+- `forFile` is true for downloads. With only one stream there is nothing to choose, so it isn't used.
 - Related videos may fail without stopping the video.
 - `open` finds out by itself whether something is live. Links and playlists don't tell.
 

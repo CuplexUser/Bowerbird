@@ -79,6 +79,31 @@ internal data class SubscriptionRow(
     @Embedded val channel: ChannelRow,
     val newestAt: Instant?,
     val watched: Int,
+    val lastWatchedAt: Instant?,
+)
+
+enum class SearchKind { VIDEOS, CHANNELS }
+
+/** Something the user searched for. */
+@Entity(tableName = "searches", primaryKeys = ["kind", "text"])
+data class SearchRow(val kind: SearchKind, val text: String, val at: Instant)
+
+/** A video that is saved on the phone, or is going to be. */
+@Entity(tableName = "downloads")
+data class DownloadRow(
+    @PrimaryKey val videoId: String,
+    val addedAt: Instant,
+    val state: DownloadState = DownloadState.WAITING,
+    /** The size of the finished file. */
+    val bytes: Long? = null,
+    val description: String? = null,
+    /** Why it failed. */
+    val error: String? = null,
+)
+
+internal data class DownloadWithVideo(
+    @Embedded(prefix = "download_") val download: DownloadRow,
+    @Embedded val video: VideoRow,
 )
 
 /** One viewing, or one explicit reaction. */

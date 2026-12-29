@@ -28,6 +28,8 @@ server, so two phones don't know about each other. A backup file moves everythin
 | `seeds` | Videos already used to [find new channels](recommendations.md#finding-new-channels) |
 | `positions` | Where to resume a video |
 | `playlists`, `playlist_items` | Your playlists |
+| `searches` | The 30 latest searches for videos, and the 30 latest on the Channels page |
+| `downloads` | Which videos are [downloaded](playback.md#downloads) or waiting for it |
 
 IDs start with the source, such as `yt:dQw4w9WgXcQ` or `rb:v6abcd`, so videos from all sites share the
 same tables.
@@ -143,7 +145,7 @@ channels from it. They are added to what is there, and nothing is removed.
 ## Backup
 
 `Backup.kt` writes one JSON file with the channels, history, impressions, resume positions, playlists,
-the videos those refer to, and the settings. Sign-ins are left out on purpose, so the file can't open
+the videos those refer to, recent searches, and the settings. Downloads aren't in it. Sign-ins are left out on purpose, so the file can't open
 anyone's account. It does contain your whole history, though.
 
 Restoring replaces what is in the app. A file that can't be read changes nothing.
@@ -153,6 +155,6 @@ Restoring replaces what is in the app. A file that can't be read changes nothing
 At each start, `Library.prune()` removes:
 
 - impressions and seeds after 30 days
-- videos that weren't updated for 60 days, unless they are in the history or in a playlist
+- videos that weren't updated for 60 days, unless they are in the history, in a playlist, or downloaded
 
 The history is kept until you delete it. The recommendations use the newest 3,000 events.

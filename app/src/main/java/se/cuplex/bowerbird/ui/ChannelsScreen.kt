@@ -1,5 +1,6 @@
 package se.cuplex.bowerbird.ui
 
+import androidx.activity.compose.BackHandler
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -35,10 +36,14 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.focus.focusTarget
+import androidx.compose.ui.focus.onFocusChanged
+import androidx.compose.ui.platform.LocalFocusManager
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import se.cuplex.bowerbird.R
 import se.cuplex.bowerbird.data.ChannelOrder
 import se.cuplex.bowerbird.data.Subscription
@@ -50,6 +55,7 @@ import se.cuplex.bowerbird.source.VideoSource
 private val ChannelOrder.label
     get() = when (this) {
         ChannelOrder.NEWEST -> "Newest video"
+        ChannelOrder.LAST_WATCHED -> "Last watched"
         ChannelOrder.MOST_WATCHED -> "Most watched"
         ChannelOrder.NAME -> "Name"
         ChannelOrder.ADDED -> "Recently added"
@@ -58,6 +64,7 @@ private val ChannelOrder.label
 /** What says why a channel is where it is. Null for the name, which is there anyway. */
 private fun Subscription.detail(order: ChannelOrder): String? = when (order) {
     ChannelOrder.NEWEST -> newestAt?.let { formatAge(it) } ?: "No videos"
+    ChannelOrder.LAST_WATCHED -> lastWatchedAt?.let { formatAge(it) } ?: "Not yet"
     ChannelOrder.MOST_WATCHED -> if (watched > 0) "$watched watched" else "Not lately"
     ChannelOrder.NAME -> null
     ChannelOrder.ADDED -> formatAge(addedAt)
@@ -114,9 +121,13 @@ internal fun ChannelsScreen(
     order: ChannelOrder,
     onOrder: (ChannelOrder) -> Unit,
     openChannel: (Channel) -> Unit,
+    history: SearchHistory,
     padding: PaddingValues,
 ) {
     if (channels == null) return
+    val focus = LocalFocusManager.current
+    val searches by remember(history) { history.searches }.collectAsStateWithLifecycle(emptyList())
+    var typing by remember { mutableStateOf(false) }
     var query by rememberSaveable { mutableStateOf("") }
     var onlyFrom by rememberSaveable { mutableStateOf<String?>(null) }
     val chosen = onlyFrom.takeIf { id -> sources.any { it.id == id } }
@@ -134,8 +145,24 @@ internal fun ChannelsScreen(
         if (selection != lastSelection) grid.scrollToItem(0)
         lastSelection = selection
     }
-    Column(Modifier.fillMaxSize().padding(padding)) {
-        SearchField(query, { query = it }, "Find a channel")
+    // Takes the focus when a sheet closes, or the field would get it and open the keyboard.
+    Column(Modifier.fillMaxSize().padding(padding).focusTarget()) {
+        SearchField(
+            query, { query = it }, "Find a channel",
+            Modifier.onFocusChanged { typing = it.isFocused },
+        ) {
+            history.add(query)
+            focus.clearFocus()
+        }
+        if (typing && query.isBlank() && searches.isNotEmpty()) {
+            BackHandler { focus.clearFocus() }
+            SearchList(searches, emptyList(), isComplete = true, history) {
+                query = it
+                history.add(it)
+                focus.clearFocus()
+            }
+            return@Column
+        }
         if (sources.size > 1) SourceChips(sources, chosen, "All") { onlyFrom = it }
         Row(
             Modifier.fillMaxWidth().padding(horizontal = 16.dp),
@@ -156,7 +183,11 @@ internal fun ChannelsScreen(
             contentPadding = PaddingValues(horizontal = 8.dp, vertical = 8.dp),
         ) {
             items(shown, key = { it.channel.id }) { subscription ->
-                ChannelTile(subscription, order) { openChannel(subscription.channel) }
+                ChannelTile(subscription, order) {
+                    // What was typed is often only a few letters, and the name says more later.
+                    if (query.isNotBlank()) history.add(subscription.channel.name)
+                    openChannel(subscription.channel)
+                }
             }
         }
     }

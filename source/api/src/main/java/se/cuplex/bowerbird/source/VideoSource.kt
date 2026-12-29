@@ -31,8 +31,15 @@ interface VideoSource {
     /**
      * Loads a video and its streams. Each higher [attempt] uses the next playback method, and
      * null means that no methods are left. [maxHeight] limits the picture, to save data.
+     * [forFile] asks for one size in formats that every device can play from an MP4 file, H.264
+     * and AAC, as far as the site has them.
      */
-    suspend fun open(videoId: String, attempt: Int = 0, maxHeight: Int = 1080): OpenedVideo?
+    suspend fun open(
+        videoId: String,
+        attempt: Int = 0,
+        maxHeight: Int = 1080,
+        forFile: Boolean = false,
+    ): OpenedVideo?
 
     /** Streams that are live right now, the most popular first. */
     suspend fun liveNow(): Paged<Video>
@@ -95,4 +102,7 @@ class OpenedVideo(
     val streamLabel: String,
     /** Null when the source or the channel doesn't tell. */
     val likeCount: Long? = null,
-)
+) {
+    fun with(related: List<Video>) =
+        OpenedVideo(video, channel, description, related, media, streamLabel, likeCount)
+}

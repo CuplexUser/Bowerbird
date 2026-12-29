@@ -34,10 +34,15 @@ class YouTubeSource(context: Context) : VideoSource {
 
     override suspend fun related(videoId: String) = io { catalog.related(rawId(videoId)) }
 
-    override suspend fun open(videoId: String, attempt: Int, maxHeight: Int) = io {
-        YouTubeClient.entries.getOrNull(attempt)?.let {
+    override suspend fun open(
+        videoId: String,
+        attempt: Int,
+        maxHeight: Int,
+        forFile: Boolean,
+    ) = io {
+        YouTubeClient.order(forFile).getOrNull(attempt)?.let {
             try {
-                playback.open(rawId(videoId), it, maxHeight)
+                playback.open(rawId(videoId), it, maxHeight, forFile)
             } catch (e: AntiBotLoginRequiredException) {
                 throw IOException(
                     "YouTube takes this connection for a robot. That usually passes after a while, " +

@@ -54,7 +54,10 @@ class Library(
     fun subscriptionDetails(): Flow<List<Subscription>> =
         dao.subscriptionDetails(Instant.now().minus(Duration.ofDays(90))).map { rows ->
             rows.filter { isOn(sourceOf(it.channel.id)) }.map {
-                Subscription(it.channel.toChannel(), it.channel.subscribedAt!!, it.newestAt, it.watched)
+                Subscription(
+                    it.channel.toChannel(), it.channel.subscribedAt!!, it.newestAt, it.watched,
+                    it.lastWatchedAt,
+                )
             }
         }.distinctUntilChanged()
 
@@ -80,6 +83,9 @@ class Library(
     /** Resume positions in milliseconds, by video ID. */
     val positions: Flow<Map<String, Long>> =
         dao.positions().map { rows -> rows.associate { it.videoId to it.positionMs } }
+
+    /** What is known about a channel, if the user subscribed to it or blocked it. */
+    suspend fun channel(id: String): Channel? = dao.channel(id)?.toChannel()
 
     suspend fun setSubscribed(channel: Channel, subscribed: Boolean) {
         val known = dao.channel(channel.id)
@@ -306,6 +312,46 @@ class Library(
         return dao.importPlaylists(playlists)
     }
 
+    /** What was searched for, the latest first. */
+    fun searches(kind: SearchKind): Flow<List<String>> = dao.searches(kind)
+
+    suspend fun addSearch(kind: SearchKind, text: String) =
+        dao.addSearch(SearchRow(kind, text, Instant.now()), SEARCHES)
+
+    suspend fun removeSearch(kind: SearchKind, text: String) = dao.deleteSearch(kind, text)
+
+    suspend fun clearSearches(kind: SearchKind) = dao.deleteSearches(kind)
+
+    /** Videos that are saved on the phone or are going to be, the latest first. */
+    val downloads: Flow<List<Download>> =
+        dao.downloads().map { rows -> rows.map { it.toDownload() } }.distinctUntilChanged()
+
+    suspend fun download(videoId: String): Download? = dao.download(videoId)?.toDownload()
+
+    /** The one that has waited the longest. */
+    suspend fun nextDownload(): Download? = dao.nextDownload()?.toDownload()
+
+    /** Whether a video still is among the downloads. */
+    fun isDownload(videoId: String): Flow<Boolean> = dao.isDownload(videoId).distinctUntilChanged()
+
+    /** Puts a video at the end of the queue, also when it failed before. */
+    suspend fun addDownload(video: Video) {
+        saveVideos(listOf(video))
+        dao.saveDownload(DownloadRow(video.id, Instant.now()))
+    }
+
+    /** Returns false if the user has removed it in the meantime. */
+    suspend fun finishDownload(video: Video, bytes: Long, description: String): Boolean {
+        saveVideos(listOf(video))
+        return dao.endDownload(video.id, DownloadState.DONE, bytes, description, null) > 0
+    }
+
+    suspend fun failDownload(videoId: String, error: String) {
+        dao.endDownload(videoId, DownloadState.FAILED, null, null, error)
+    }
+
+    suspend fun removeDownload(videoId: String) = dao.deleteDownload(videoId)
+
     suspend fun removeFromHistory(videoId: String) {
         dao.deleteEvents(videoId)
         dao.deletePosition(videoId)
@@ -339,6 +385,7 @@ class Library(
         return Backup(
             dao.allChannels(), videos, events, positions,
             dao.impressions(Instant.now().minus(IMPRESSION_MEMORY)), dao.allPlaylists(), items,
+            dao.allSearches(),
         ).toJson()
     }
 
@@ -377,6 +424,11 @@ class Library(
         dao.pruneVideos(Instant.now().minus(Duration.ofDays(60)))
     }
 
+    private fun DownloadWithVideo.toDownload() = Download(
+        video.toVideo(), download.state, download.bytes, download.description.orEmpty(),
+        download.error,
+    )
+
     private fun EventWithVideo.toWatchEvent() =
         WatchEvent(video.toVideo(), event.at, event.watchedSeconds, event.reaction)
 
@@ -388,6 +440,9 @@ class Library(
     private companion object {
         const val HISTORY_LIMIT = 3_000
         const val PARALLEL_REQUESTS = 8
+
+        /** How many searches of each kind are remembered. */
+        const val SEARCHES = 30
         val QUIET_CHANNEL_AGE: Duration = Duration.ofHours(3)
         const val CLEARED_AT = "clearedAt"
         const val PER_SEED = 12

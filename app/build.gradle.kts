@@ -109,7 +109,9 @@ dependencies {
     implementation(libs.coil.compose)
     implementation(libs.coil.network)
     implementation(libs.media3.ui)
+    implementation(libs.media3.transformer)
     implementation(libs.coroutines.android)
     implementation(libs.androidx.work)
     implementation(libs.play.services.auth)
+    testImplementation(libs.junit)
 }
