@@ -55,8 +55,7 @@ class Library(
         dao.subscriptionDetails(Instant.now().minus(Duration.ofDays(90))).map { rows ->
             rows.filter { isOn(sourceOf(it.channel.id)) }.map {
                 Subscription(
-                    it.channel.toChannel(), it.channel.subscribedAt!!, it.newestAt, it.watched,
-                    it.lastWatchedAt,
+                    it.channel.toChannel(), it.newestAt, it.watched, it.lastWatchedAt,
                 )
             }
         }.distinctUntilChanged()
@@ -281,6 +280,51 @@ class Library(
         )
     }
 
+    /** The channels that the user collected in the Nest, in their own order. */
+    fun nest(): Flow<List<Channel>> = dao.nest().map { rows ->
+        rows.filter { isOn(sourceOf(it.id)) }.map(NestRow::toChannel)
+    }.distinctUntilChanged()
+
+    /** Doesn't change whether the user is subscribed. */
+    suspend fun setInNest(channel: Channel, on: Boolean) {
+        if (!on) return dao.removeFromNest(channel.id)
+        val known = dao.channel(channel.id)
+        dao.addToNest(
+            channel.copy(
+                avatarUrl = channel.avatarUrl ?: known?.avatarUrl,
+                subscriberCount = channel.subscriberCount ?: known?.subscriberCount,
+            ),
+        )
+        // Next to a video there is only the name of its channel.
+        if (channel.avatarUrl != null || known?.avatarUrl != null) return
+        try {
+            sources[sourceOf(channel.id)]?.let { dao.updateInNest(it.channel(channel.id).channel) }
+        } catch (e: CancellationException) {
+            throw e
+        } catch (_: Exception) {
+            // The picture comes when the channel is opened.
+        }
+    }
+
+    suspend fun orderNest(ids: List<String>) = dao.orderNest(ids)
+
+    /** Channels whose pages were opened, the latest first. */
+    fun openedChannels(): Flow<List<Channel>> = dao.openedChannels().map { rows ->
+        rows.filter { isOn(sourceOf(it.id)) }.map(OpenedChannelRow::toChannel)
+    }.distinctUntilChanged()
+
+    /** Takes over what a channel's page says about it. [remember] is false while history is paused. */
+    suspend fun channelOpened(channel: Channel, remember: Boolean) {
+        dao.updateInNest(channel)
+        if (!remember) return
+        dao.addOpenedChannel(
+            OpenedChannelRow(
+                channel.id, channel.name, channel.avatarUrl, channel.subscriberCount, Instant.now(),
+            ),
+            OPENED_CHANNELS,
+        )
+    }
+
     val playlists: Flow<List<Playlist>> = dao.playlists()
 
     fun playlistVideos(id: Long): Flow<List<Video>> =
@@ -370,6 +414,7 @@ class Library(
         dao.deleteAllPositions()
         dao.deleteAllSeeds()
         dao.deleteAllDiscoveries()
+        dao.deleteOpenedChannels()
         stored.edit().putLong(CLEARED_AT, Instant.now().toEpochMilli()).apply()
         _historyCleared.emit(Unit)
     }
@@ -385,7 +430,7 @@ class Library(
         return Backup(
             dao.allChannels(), videos, events, positions,
             dao.impressions(Instant.now().minus(IMPRESSION_MEMORY)), dao.allPlaylists(), items,
-            dao.allSearches(),
+            dao.allSearches(), dao.nestRows(),
         ).toJson()
     }
 
@@ -443,6 +488,7 @@ class Library(
 
         /** How many searches of each kind are remembered. */
         const val SEARCHES = 30
+        const val OPENED_CHANNELS = 20
         val QUIET_CHANNEL_AGE: Duration = Duration.ofHours(3)
         const val CLEARED_AT = "clearedAt"
         const val PER_SEED = 12

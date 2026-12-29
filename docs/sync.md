@@ -28,6 +28,8 @@ server, so two phones don't know about each other. A backup file moves everythin
 | `seeds` | Videos already used to [find new channels](recommendations.md#finding-new-channels) |
 | `positions` | Where to resume a video |
 | `playlists`, `playlist_items` | Your playlists |
+| `nest` | The channels in the Nest, in your order. Syncing an account never touches them |
+| `opened_channels` | The 20 channels whose pages you opened last, suggested when you add to the Nest |
 | `searches` | The 30 latest searches for videos, and the 30 latest on the Channels page |
 | `downloads` | Which videos are [downloaded](playback.md#downloads) or waiting for it |
 
@@ -102,7 +104,7 @@ The app never sees your password.
 | Channel name | To show which channel is connected |
 | Subscriptions | All of them |
 | Likes | The 200 newest, which the recommendations use |
-| Playlists | Only when you ask for it, on the Playlists page. YouTube doesn't let apps read Watch later |
+| Playlists | Only when you ask for it, on the Library page. YouTube doesn't let apps read Watch later |
 
 The watch history isn't available to apps. Bowerbird uses its own instead.
 
@@ -144,11 +146,28 @@ channels from it. They are added to what is there, and nothing is removed.
 
 ## Backup
 
-`Backup.kt` writes one JSON file with the channels, history, impressions, resume positions, playlists,
-the videos those refer to, recent searches, and the settings. Downloads aren't in it. Sign-ins are left out on purpose, so the file can't open
-anyone's account. It does contain your whole history, though.
+A backup has the Nest, channels, history, impressions, resume positions, playlists, the videos those
+refer to, recent searches, and the settings. Downloads aren't in it. Sign-ins are left out on purpose,
+so the file can't open anyone's account. It does contain your whole history, though, and it isn't
+encrypted.
 
 Restoring replaces what is in the app. A file that can't be read changes nothing.
+
+**The file** is Bowerbird's own format, with the ending `.bowerbird`
+([`BackupFormat.kt`](../app/src/main/java/se/cuplex/bowerbird/sharing/BackupFormat.kt)):
+
+| Bytes | Contents |
+|---|---|
+| 9 | The word `BOWERBIRD` |
+| 1 | The version of the format, now 2 |
+| the rest | JSON, packed with gzip, which also has a checksum |
+
+That way the app can tell a file of another app, a damaged file, and a backup from a newer Bowerbird
+apart. `Backup.kt` decides what is in the JSON. When you add something there, a backup without it must
+still work. A backup without a Nest, for example, leaves the one in the app alone. That needs no new
+version, which is only for changes that older apps can't make sense of.
+
+Backups from before version 2 end in `.json.gz` and can still be restored.
 
 ## What is deleted, and when
 

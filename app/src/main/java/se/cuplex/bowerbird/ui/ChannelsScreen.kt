@@ -58,7 +58,6 @@ private val ChannelOrder.label
         ChannelOrder.LAST_WATCHED -> "Last watched"
         ChannelOrder.MOST_WATCHED -> "Most watched"
         ChannelOrder.NAME -> "Name"
-        ChannelOrder.ADDED -> "Recently added"
     }
 
 /** What says why a channel is where it is. Null for the name, which is there anyway. */
@@ -67,10 +66,9 @@ private fun Subscription.detail(order: ChannelOrder): String? = when (order) {
     ChannelOrder.LAST_WATCHED -> lastWatchedAt?.let { formatAge(it) } ?: "Not yet"
     ChannelOrder.MOST_WATCHED -> if (watched > 0) "$watched watched" else "Not lately"
     ChannelOrder.NAME -> null
-    ChannelOrder.ADDED -> formatAge(addedAt)
 }
 
-private fun channelCount(count: Int) = if (count == 1) "1 channel" else "$count channels"
+internal fun channelCount(count: Int) = if (count == 1) "1 channel" else "$count channels"
 
 /** The channels in a row above the newest videos, and the way to all of them. */
 @Composable
@@ -183,32 +181,35 @@ internal fun ChannelsScreen(
             contentPadding = PaddingValues(horizontal = 8.dp, vertical = 8.dp),
         ) {
             items(shown, key = { it.channel.id }) { subscription ->
-                ChannelTile(subscription, order) {
-                    // What was typed is often only a few letters, and the name says more later.
-                    if (query.isNotBlank()) history.add(subscription.channel.name)
-                    openChannel(subscription.channel)
-                }
+                ChannelTile(
+                    subscription.channel, subscription.detail(order),
+                    Modifier.clickable {
+                        // What was typed is often only a few letters, and the name says more later.
+                        if (query.isNotBlank()) history.add(subscription.channel.name)
+                        openChannel(subscription.channel)
+                    },
+                )
             }
         }
     }
 }
 
 @Composable
-private fun ChannelTile(subscription: Subscription, order: ChannelOrder, onClick: () -> Unit) =
+internal fun ChannelTile(channel: Channel, detail: String?, modifier: Modifier) =
     Column(
-        Modifier.clip(RoundedCornerShape(16.dp)).clickable(onClick = onClick)
+        Modifier.clip(RoundedCornerShape(16.dp)).then(modifier)
             .padding(horizontal = 6.dp, vertical = 10.dp),
         horizontalAlignment = Alignment.CenterHorizontally,
     ) {
-        Avatar(subscription.channel, Modifier.size(80.dp))
+        Avatar(channel, Modifier.size(80.dp))
         Text(
-            subscription.channel.name, Modifier.padding(top = 8.dp),
+            channel.name, Modifier.padding(top = 8.dp),
             style = MaterialTheme.typography.labelLarge, maxLines = 2,
             overflow = TextOverflow.Ellipsis, textAlign = TextAlign.Center,
         )
-        subscription.detail(order)?.let {
+        if (detail != null) {
             Text(
-                it, style = MaterialTheme.typography.bodySmall, maxLines = 1,
+                detail, style = MaterialTheme.typography.bodySmall, maxLines = 1,
                 color = MaterialTheme.colorScheme.onSurfaceVariant,
             )
         }

@@ -1,0 +1,5 @@
+<!-- Tells a test build apart from the release, as both can be on the same phone. -->
+<resources>
+    <string name="app_name">Bowerbird debug</string>
+    <color name="bottle_cap">#1B9A78</color>
+</resources>

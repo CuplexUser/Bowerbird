@@ -1,6 +1,7 @@
 package se.cuplex.bowerbird.ui
 
 import androidx.compose.foundation.gestures.detectDragGestures
+import androidx.compose.foundation.gestures.detectDragGesturesAfterLongPress
 import androidx.compose.foundation.gestures.scrollBy
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.size
@@ -19,6 +20,8 @@ import androidx.compose.runtime.withFrameNanos
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.graphics.RectangleShape
+import androidx.compose.ui.graphics.Shape
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.hapticfeedback.HapticFeedbackType
 import androidx.compose.ui.input.pointer.pointerInput
@@ -117,11 +120,52 @@ internal fun ScrollWhileDragging(reordering: Reordering) {
 }
 
 /** Draws the dragged item where the finger is, on top of the others. */
-internal fun Modifier.dragged(reordering: Reordering): Modifier = zIndex(1f).graphicsLayer {
+internal fun Modifier.dragged(
+    reordering: Reordering,
+    shape: Shape = RectangleShape,
+): Modifier = zIndex(1f).graphicsLayer {
+    this.shape = shape
     val shift = reordering.shift()
     translationX = shift.x
     translationY = shift.y
     shadowElevation = 8.dp.toPx()
+}
+
+/** Lets the user press and hold an item to move it. Goes after what makes the item clickable. */
+@Composable
+internal fun Modifier.movable(
+    key: String,
+    reordering: Reordering,
+    onStart: () -> Unit,
+    onStep: (Int) -> Unit,
+    onDropped: () -> Unit,
+): Modifier {
+    val haptics = LocalHapticFeedback.current
+    val started by rememberUpdatedState(onStart)
+    val dropped by rememberUpdatedState(onDropped)
+    return semantics {
+        customActions = listOf(
+            CustomAccessibilityAction("Move back") { onStep(-1); true },
+            CustomAccessibilityAction("Move forward") { onStep(1); true },
+        )
+    }.pointerInput(key, reordering) {
+        fun end() {
+            reordering.stop()
+            dropped()
+        }
+        detectDragGesturesAfterLongPress(
+            onDragStart = {
+                started()
+                reordering.start(key)
+                haptics.performHapticFeedback(HapticFeedbackType.LongPress)
+            },
+            onDragEnd = ::end,
+            onDragCancel = ::end,
+        ) { change, distance ->
+            change.consume()
+            reordering.dragBy(distance)
+        }
+    }
 }
 
 /** With a screen reader, [onStep] moves the item by one place instead. */

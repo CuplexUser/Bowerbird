@@ -138,13 +138,15 @@ internal fun LiveScreen(
     sources: List<VideoSource>,
     actions: VideoActions,
     padding: PaddingValues,
+    /** False while the user swipes to or from it. */
+    isOpen: Boolean,
 ) {
     val state by model.state.collectAsStateWithLifecycle()
     val subscribed by remember { library.liveSubscriptions() }
         .collectAsStateWithLifecycle(emptyList())
     val blocked by remember { library.blocked }.collectAsStateWithLifecycle(emptySet())
     var onlyFrom by rememberSaveable { mutableStateOf<String?>(null) }
-    LaunchedEffect(sources) { model.open(sources) }
+    LaunchedEffect(sources, isOpen) { if (isOpen) model.open(sources) }
     val chosen = onlyFrom.takeIf { id -> sources.any { it.id == id } }
     val mine = subscribed.filter { video ->
         chosen == null || video.id.startsWith("$chosen:")
@@ -160,7 +162,7 @@ internal fun LiveScreen(
         state.loading && popular.isEmpty(), { model.refresh(sources) },
         Modifier.fillMaxSize().padding(padding),
     ) {
-        if (popular.isEmpty() && mine.isEmpty() && !state.loading) {
+        if (popular.isEmpty() && mine.isEmpty() && !state.loading && isOpen) {
             Message(
                 "No live streams",
                 state.errors.values.firstOrNull() ?: "Pull down to look again.",

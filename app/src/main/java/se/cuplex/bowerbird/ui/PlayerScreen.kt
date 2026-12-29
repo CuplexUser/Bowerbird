@@ -102,6 +102,7 @@ internal class PlayerActions(
     val save: (Video) -> Unit,
     val share: (Video) -> Unit,
     val downloads: DownloadActions,
+    val nest: NestActions,
 )
 
 /** What the chat next to a stream needs. */
@@ -441,6 +442,7 @@ private fun About(
                         )
                     },
                 )
+                NestChip(opened.channel, player.nest, add = "Nest", added = "Nest")
                 if (!video.isLive) DownloadChip(video, player.downloads)
                 AssistChip(
                     { player.share(video) }, { Text("Share") },

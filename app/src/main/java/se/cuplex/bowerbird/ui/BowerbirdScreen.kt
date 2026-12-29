@@ -15,6 +15,9 @@ import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.navigationBarsPadding
+import androidx.compose.foundation.pager.HorizontalPager
+import androidx.compose.foundation.pager.PagerState
+import androidx.compose.foundation.pager.rememberPagerState
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.Icon
@@ -24,11 +27,13 @@ import androidx.compose.material3.NavigationBar
 import androidx.compose.material3.NavigationBarItem
 import androidx.compose.material3.NavigationRail
 import androidx.compose.material3.NavigationRailItem
+import androidx.compose.material3.PrimaryScrollableTabRow
 import androidx.compose.material3.Scaffold
 import androidx.compose.material3.SnackbarDuration
 import androidx.compose.material3.SnackbarHost
 import androidx.compose.material3.SnackbarHostState
 import androidx.compose.material3.SnackbarResult
+import androidx.compose.material3.Tab as MaterialTab
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.material3.TopAppBar
@@ -44,6 +49,7 @@ import androidx.compose.runtime.saveable.rememberSaveableStateHolder
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.painterResource
@@ -66,17 +72,22 @@ import se.cuplex.bowerbird.source.VideoSource
 import java.time.Duration
 
 private enum class Tab(val title: String, val icon: Int) {
-    FOR_YOU("For you", R.drawable.ic_home),
-    NEW_TO_YOU("New to you", R.drawable.ic_explore),
-    LIVE("Live", R.drawable.ic_live),
+    HOME("Home", R.drawable.ic_home),
+    NEST("Nest", R.drawable.ic_nest),
     SUBSCRIPTIONS("Subscriptions", R.drawable.ic_subscriptions),
+    LIBRARY("Library", R.drawable.ic_library),
     SEARCH("Search", R.drawable.ic_search),
+}
+
+/** What the user swipes between on the Home tab. */
+private enum class HomePage(val title: String) {
+    FOR_YOU("For you"), NEW_TO_YOU("New to you"), LIVE("Live"),
 }
 
 private const val HISTORY = "history"
 private const val SETTINGS = "settings"
 private const val CHANNELS = "channels"
-private const val PLAYLISTS = "playlists"
+private const val NEST_ADD = "nest add"
 private const val DOWNLOADS = "downloads"
 
 /** Followed by the number of the playlist, and its name on the next line. */
@@ -102,7 +113,8 @@ internal fun BowerbirdScreen(
     val snackbar = remember { SnackbarHostState() }
     val saved = rememberSaveableStateHolder()
 
-    var tab by rememberSaveable { mutableStateOf(Tab.FOR_YOU) }
+    var tab by rememberSaveable { mutableStateOf(Tab.HOME) }
+    val home = rememberPagerState { HomePage.entries.size }
     // Pages opened on top of the tabs: one of the names above, or a channel ID and name.
     var pages by rememberSaveable { mutableStateOf(listOf<String>()) }
     var menu by remember { mutableStateOf<MenuTarget?>(null) }
@@ -111,6 +123,7 @@ internal fun BowerbirdScreen(
     val channelSearches = remember { SearchHistory(app, SearchKind.CHANNELS) }
     val videoSearches = remember { SearchHistory(app, SearchKind.VIDEOS) }
 
+    val rumbleOn by app.settings.rumble.collectAsStateWithLifecycle()
     val now by controller.state.collectAsStateWithLifecycle()
     val subscriptions by library.subscriptions.collectAsStateWithLifecycle(null)
     val positions by library.positions.collectAsStateWithLifecycle(emptyMap())
@@ -120,6 +133,7 @@ internal fun BowerbirdScreen(
             events.filter { it.reaction == Reaction.LIKED }.map { it.video.id }.toSet()
         }
     }.collectAsStateWithLifecycle(emptySet())
+    val nestChannels by remember(rumbleOn) { library.nest() }.collectAsStateWithLifecycle(null)
     val subscribedIds = remember(subscriptions) {
         subscriptions.orEmpty().map { it.id }.toSet()
     }
@@ -135,7 +149,6 @@ internal fun BowerbirdScreen(
     val comments = viewModel { CommentsViewModel() }
     val account by app.account.state.collectAsStateWithLifecycle()
     val rumble by app.rumble.state.collectAsStateWithLifecycle()
-    val rumbleOn by app.settings.rumble.collectAsStateWithLifecycle()
     val sources = remember(rumbleOn) { app.shownSources(rumbleOn) }
     LaunchedEffect(Unit) {
         if (app.settings.lookForUpdates.value) app.updates.checkIfDue()
@@ -176,6 +189,29 @@ internal fun BowerbirdScreen(
         }
         Unit
     }
+    val changeNest = { channel: Channel, on: Boolean ->
+        val before = nestChannels.orEmpty().map { it.id }
+        app.scope.launch { library.setInNest(channel, on) }
+        if (on) {
+            tell("${channel.name} is in your Nest")
+        } else {
+            scope.launch {
+                snackbar.currentSnackbarData?.dismiss()
+                val answer = snackbar.showSnackbar(
+                    "${channel.name} is no longer in your Nest", "Undo",
+                    duration = SnackbarDuration.Short,
+                )
+                if (answer == SnackbarResult.ActionPerformed) {
+                    library.setInNest(channel, true)
+                    library.orderNest(before)
+                }
+            }
+            Unit
+        }
+    }
+    val nest = NestActions(
+        remember(nestChannels) { nestChannels.orEmpty().map { it.id }.toSet() }, changeNest,
+    )
     var exporting by remember { mutableStateOf<Video?>(null) }
     val chooseFile = rememberLauncherForActivityResult(CreateDocument("video/mp4")) { target ->
         val video = exporting
@@ -264,16 +300,24 @@ internal fun BowerbirdScreen(
             }
         },
         downloads = downloadActions,
+        nest = nest,
     )
 
-    BackHandler(pages.isNotEmpty() || tab != Tab.FOR_YOU) {
-        if (pages.isNotEmpty()) pages = pages.dropLast(1) else tab = Tab.FOR_YOU
+    BackHandler(pages.isNotEmpty() || tab != Tab.HOME || home.currentPage != 0) {
+        when {
+            pages.isNotEmpty() -> pages = pages.dropLast(1)
+            tab != Tab.HOME -> tab = Tab.HOME
+            else -> scope.launch { home.animateScrollToPage(0) }
+        }
     }
 
     Box(Modifier.fillMaxSize()) {
         BoxWithConstraints(Modifier.fillMaxSize()) {
             val wide = maxWidth >= 600.dp
             val select = { chosen: Tab ->
+                if (chosen == Tab.HOME && tab == Tab.HOME && pages.isEmpty()) {
+                    scope.launch { home.animateScrollToPage(0) }
+                }
                 pages = emptyList()
                 tab = chosen
             }
@@ -299,14 +343,13 @@ internal fun BowerbirdScreen(
                                     HISTORY -> "History"
                                     SETTINGS -> "Settings"
                                     CHANNELS -> "Channels"
-                                    PLAYLISTS -> "Playlists"
+                                    NEST_ADD -> "Add to Nest"
                                     DOWNLOADS -> "Downloads"
                                     RUMBLE_SIGN_IN, RUMBLE_CHECK -> "Rumble"
                                     else -> page.substringAfter('\n')
                                 },
                                 onBack = if (page != null) ({ pages = pages.dropLast(1) }) else null,
-                                onPlaylists = { pages = pages + PLAYLISTS }.takeIf { page == null },
-                                onHistory = { pages = pages + HISTORY }.takeIf { page == null },
+                                home = home.takeIf { page == null && tab == Tab.HOME },
                                 onSettings = { pages = pages + SETTINGS }.takeIf { page == null },
                                 onClearHistory = history::clear.takeIf { page == HISTORY },
                             )
@@ -359,10 +402,13 @@ internal fun BowerbirdScreen(
                                     openChannel, channelSearches, padding,
                                 )
                             }
-                            page == PLAYLISTS -> PlaylistsScreen(
-                                app, { pages = pages + "$PLAYLIST${it.id}\n${it.name}" },
-                                downloads, onDownloads = { pages = pages + DOWNLOADS },
-                                onConnect = { pages = pages + SETTINGS }, padding,
+                            page == NEST_ADD -> NestAddScreen(
+                                viewModel { ChannelSearchViewModel() }, library, sources,
+                                // The buttons already show what happened.
+                                NestActions(nest.ids) { channel, on ->
+                                    app.scope.launch { library.setInNest(channel, on) }
+                                },
+                                openChannel, padding,
                             )
                             page == DOWNLOADS -> DownloadsScreen(
                                 downloads, app.downloads.progress, app.downloads.isWaitingForWifi,
@@ -388,15 +434,32 @@ internal fun BowerbirdScreen(
                                     viewModel(key = id) {
                                         ChannelViewModel(
                                             id, app.sources.getValue(sourceOf(id)), library,
+                                            app.settings.saveHistory::value,
                                         )
                                     },
-                                    id in subscribedIds, setSubscribed, actions, padding,
+                                    id in subscribedIds, setSubscribed, nest, actions, padding,
+                                )
+                            }
+                            tab == Tab.NEST -> NestScreen(
+                                nestChannels, openChannel,
+                                onAdd = { pages = pages + NEST_ADD },
+                                onRemove = { changeNest(it, false) },
+                                onOrder = { ids -> app.scope.launch { library.orderNest(ids) } },
+                                padding,
+                            )
+                            tab == Tab.LIBRARY -> {
+                                val watched by history.videos.collectAsStateWithLifecycle()
+                                LibraryScreen(
+                                    app, { pages = pages + "$PLAYLIST${it.id}\n${it.name}" },
+                                    watched, onHistory = { pages = pages + HISTORY },
+                                    downloads, onDownloads = { pages = pages + DOWNLOADS },
+                                    onConnect = { pages = pages + SETTINGS }, padding,
                                 )
                             }
                             else -> TabContent(
-                                tab, forYou, newToYou, live, search, app,
+                                tab, home, forYou, newToYou, live, search, app,
                                 onShowChannels = { pages = pages + CHANNELS },
-                                subscribedIds, setSubscribed, actions, padding, refreshing,
+                                subscribedIds, setSubscribed, nest, actions, padding, refreshing,
                                 onRefresh = {
                                     scope.launch {
                                         refreshing = true
@@ -449,6 +512,7 @@ internal fun BowerbirdScreen(
                     save = { saving = it },
                     share = share,
                     downloads = downloadActions,
+                    nest = nest,
                 ),
                 videos = actions,
                 comments = comments,
@@ -478,6 +542,7 @@ internal fun BowerbirdScreen(
 @Composable
 private fun TabContent(
     tab: Tab,
+    home: PagerState,
     forYou: FeedViewModel,
     newToYou: FeedViewModel,
     live: LiveViewModel,
@@ -486,6 +551,7 @@ private fun TabContent(
     onShowChannels: () -> Unit,
     subscribedIds: Set<String>,
     setSubscribed: (Channel, Boolean) -> Unit,
+    nest: NestActions,
     actions: VideoActions,
     padding: PaddingValues,
     refreshing: Boolean,
@@ -496,15 +562,18 @@ private fun TabContent(
     onCheck: () -> Unit,
     searches: SearchHistory,
 ) = when (tab) {
-    Tab.FOR_YOU -> FeedScreen(
-        forYou, FeedKind.FOR_YOU, actions, padding, onFindChannels, onConnect,
-    )
-    Tab.NEW_TO_YOU -> FeedScreen(
-        newToYou, FeedKind.NEW_TO_YOU, actions, padding, onFindChannels, onConnect,
-    )
-    Tab.LIVE -> LiveScreen(
-        live, app.library, sources, actions, padding,
-    )
+    Tab.HOME -> HorizontalPager(home, Modifier.fillMaxSize()) { index ->
+        val isOpen = home.settledPage == index
+        when (HomePage.entries[index]) {
+            HomePage.FOR_YOU -> FeedScreen(
+                forYou, FeedKind.FOR_YOU, actions, padding, onFindChannels, onConnect, isOpen,
+            )
+            HomePage.NEW_TO_YOU -> FeedScreen(
+                newToYou, FeedKind.NEW_TO_YOU, actions, padding, onFindChannels, onConnect, isOpen,
+            )
+            HomePage.LIVE -> LiveScreen(live, app.library, sources, actions, padding, isOpen)
+        }
+    }
     Tab.SUBSCRIPTIONS -> {
         val videos by remember { app.library.subscriptionVideos() }
             .collectAsStateWithLifecycle(null)
@@ -521,8 +590,32 @@ private fun TabContent(
         )
     }
     Tab.SEARCH -> SearchScreen(
-        search, sources, onCheck, subscribedIds, setSubscribed, searches, actions, padding,
+        search, sources, onCheck, subscribedIds, setSubscribed, nest, searches, actions, padding,
     )
+    Tab.NEST, Tab.LIBRARY -> Unit // These need more of the app, so they are shown above.
+}
+
+@OptIn(ExperimentalMaterial3Api::class)
+@Composable
+private fun HomeTabs(home: PagerState) {
+    val scope = rememberCoroutineScope()
+    PrimaryScrollableTabRow(
+        home.targetPage, containerColor = Color.Transparent, edgePadding = 0.dp, divider = {},
+    ) {
+        HomePage.entries.forEach { page ->
+            MaterialTab(
+                home.targetPage == page.ordinal,
+                { scope.launch { home.animateScrollToPage(page.ordinal) } },
+                text = {
+                    Text(
+                        page.title, style = MaterialTheme.typography.titleMedium,
+                        maxLines = 1, softWrap = false,
+                    )
+                },
+                unselectedContentColor = MaterialTheme.colorScheme.onSurfaceVariant,
+            )
+        }
+    }
 }
 
 @OptIn(ExperimentalMaterial3Api::class)
@@ -530,18 +623,22 @@ private fun TabContent(
 private fun PageBar(
     title: String,
     onBack: (() -> Unit)?,
-    onPlaylists: (() -> Unit)?,
-    onHistory: (() -> Unit)?,
+    /** Shows the pages of Home in place of the title. */
+    home: PagerState?,
     onSettings: (() -> Unit)?,
     onClearHistory: (() -> Unit)?,
 ) {
     var confirming by remember { mutableStateOf(false) }
     TopAppBar(
         title = {
-            Text(
-                title, style = MaterialTheme.typography.headlineMedium,
-                maxLines = 1, overflow = TextOverflow.Ellipsis,
-            )
+            if (home != null) {
+                HomeTabs(home)
+            } else {
+                Text(
+                    title, style = MaterialTheme.typography.headlineMedium,
+                    maxLines = 1, overflow = TextOverflow.Ellipsis,
+                )
+            }
         },
         navigationIcon = {
             if (onBack != null) {
@@ -549,12 +646,6 @@ private fun PageBar(
             }
         },
         actions = {
-            if (onPlaylists != null) {
-                IconButton(onPlaylists) { Icon(painterResource(R.drawable.ic_playlist), "Playlists") }
-            }
-            if (onHistory != null) {
-                IconButton(onHistory) { Icon(painterResource(R.drawable.ic_history), "History") }
-            }
             if (onSettings != null) {
                 IconButton(onSettings) { Icon(painterResource(R.drawable.ic_settings), "Settings") }
             }

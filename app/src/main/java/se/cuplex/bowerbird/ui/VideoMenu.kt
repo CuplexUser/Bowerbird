@@ -32,6 +32,7 @@ import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import se.cuplex.bowerbird.R
+import se.cuplex.bowerbird.model.Channel
 import se.cuplex.bowerbird.model.Reaction
 import se.cuplex.bowerbird.model.Video
 import se.cuplex.bowerbird.recommend.Recommendation
@@ -53,6 +54,7 @@ internal class MenuActions(
     val react: (Video, Reaction) -> Unit,
     val block: (Video) -> Unit,
     val downloads: DownloadActions,
+    val nest: NestActions,
 )
 
 @OptIn(ExperimentalMaterial3Api::class)
@@ -79,6 +81,14 @@ internal fun VideoMenu(target: MenuTarget, actions: MenuActions, onDismiss: () -
                 MenuItem(R.drawable.ic_info, "Why am I seeing this?") { explaining = true }
             }
             MenuItem(R.drawable.ic_subscriptions, "Go to ${video.channelName}", run { actions.openChannel(video) })
+            val isInNest = video.channelId in actions.nest
+            MenuItem(
+                R.drawable.ic_nest,
+                if (isInNest) "Remove channel from Nest" else "Add channel to Nest",
+                run {
+                    actions.nest.change(Channel(video.channelId, video.channelName), !isInNest)
+                },
+            )
             MenuItem(R.drawable.ic_playlist_add, "Save to playlist", run { actions.save(video) })
             target.onRemoveFromPlaylist?.let {
                 MenuItem(R.drawable.ic_delete, "Remove from this playlist", run(it))

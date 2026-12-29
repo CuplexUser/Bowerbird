@@ -85,6 +85,7 @@ internal fun SearchScreen(
     onCheck: () -> Unit,
     subscribed: Set<String>,
     onSubscribed: (Channel, Boolean) -> Unit,
+    nest: NestActions,
     history: SearchHistory,
     actions: VideoActions,
     padding: PaddingValues,
@@ -160,6 +161,7 @@ internal fun SearchScreen(
                             is SearchResult.OfChannel -> ChannelRow(
                                 result.channel, { actions.openChannel(result.channel) },
                             ) {
+                                NestButton(result.channel, nest)
                                 SubscribeButton(result.channel.id in subscribed) {
                                     onSubscribed(result.channel, it)
                                 }

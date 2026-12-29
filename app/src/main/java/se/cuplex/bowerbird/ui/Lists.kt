@@ -77,6 +77,8 @@ internal class ChannelViewModel(
     private val id: String,
     private val source: VideoSource,
     private val library: Library,
+    /** Whether to remember that the page was opened. */
+    private val remember: () -> Boolean,
 ) : ViewModel() {
     private val _state = MutableStateFlow(ChannelState())
     val state = _state.asStateFlow()
@@ -90,6 +92,7 @@ internal class ChannelViewModel(
     fun load() = run {
         val page = source.channel(id)
         _state.update { it.copy(channel = page.channel) }
+        library.channelOpened(page.channel, remember())
         add(page.uploads)
     }
 

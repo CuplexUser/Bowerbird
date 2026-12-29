@@ -70,10 +70,13 @@ import se.cuplex.bowerbird.player.Queue
 
 internal fun videoCount(count: Int) = if (count == 1) "1 video" else "$count videos"
 
+/** What the user kept: the history, the downloads and the playlists. */
 @Composable
-internal fun PlaylistsScreen(
+internal fun LibraryScreen(
     app: BowerbirdApp,
     onOpen: (Playlist) -> Unit,
+    history: List<Video>?,
+    onHistory: () -> Unit,
     downloads: List<Download>?,
     onDownloads: () -> Unit,
     onConnect: () -> Unit,
@@ -85,13 +88,31 @@ internal fun PlaylistsScreen(
     var naming by rememberSaveable { mutableStateOf(false) }
     var importing by remember { mutableStateOf(false) }
     var result by rememberSaveable { mutableStateOf<String?>(null) }
-    val list = playlists ?: return
+    val list = playlists
+    // Something that comes later would end up above what is on screen, where nobody sees it.
+    if (list == null || history == null || downloads == null) return
     LazyVerticalGrid(
         GridCells.Adaptive(380.dp), Modifier.fillMaxSize().padding(padding),
         contentPadding = PaddingValues(bottom = 16.dp),
     ) {
+        item(key = "history") {
+            PlaylistRow(
+                "History", history.size, history.firstOrNull()?.thumbnailUrl, onHistory,
+                R.drawable.ic_history,
+            )
+        }
+        item(key = "downloads") {
+            PlaylistRow(
+                "Downloads", downloads.size, downloads.firstOrNull()?.video?.let(app.downloads::picture),
+                onDownloads, R.drawable.ic_download,
+            )
+        }
         item(span = { GridItemSpan(maxLineSpan) }) {
-            Column(Modifier.padding(horizontal = 16.dp, vertical = 8.dp)) {
+            Column(Modifier.padding(horizontal = 16.dp).padding(top = 16.dp, bottom = 8.dp)) {
+                Text(
+                    "Playlists", Modifier.padding(bottom = 8.dp),
+                    style = MaterialTheme.typography.titleLarge,
+                )
                 Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                     Button({ naming = true }) { Text("New playlist") }
                     if (account.connected) {
@@ -122,12 +143,6 @@ internal fun PlaylistsScreen(
                     )
                 }
             }
-        }
-        if (downloads != null) item(key = "downloads") {
-            PlaylistRow(
-                "Downloads", downloads.size, downloads.firstOrNull()?.video?.let(app.downloads::picture),
-                onDownloads, R.drawable.ic_download,
-            )
         }
         items(list, key = { it.id }) {
             PlaylistRow(it.name, it.count, it.thumbnailUrl, { onOpen(it) })

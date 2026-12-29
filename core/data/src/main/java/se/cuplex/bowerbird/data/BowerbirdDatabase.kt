@@ -13,6 +13,7 @@ import androidx.room.Transaction
 import androidx.room.TypeConverters
 import androidx.room.Upsert
 import kotlinx.coroutines.flow.Flow
+import se.cuplex.bowerbird.model.Channel
 import se.cuplex.bowerbird.model.Reaction
 import java.time.Instant
 
@@ -20,12 +21,12 @@ import java.time.Instant
     entities = [
         VideoRow::class, ChannelRow::class, EventRow::class, ImpressionRow::class,
         PositionRow::class, SeedRow::class, PlaylistRow::class, PlaylistItemRow::class,
-        SearchRow::class, DownloadRow::class,
+        SearchRow::class, DownloadRow::class, NestRow::class, OpenedChannelRow::class,
     ],
-    version = 4,
+    version = 5,
     autoMigrations = [
         AutoMigration(from = 1, to = 2), AutoMigration(from = 2, to = 3),
-        AutoMigration(from = 3, to = 4),
+        AutoMigration(from = 3, to = 4), AutoMigration(from = 4, to = 5),
     ],
 )
 @TypeConverters(Converters::class)
@@ -191,6 +192,76 @@ internal abstract class LibraryDao {
 
     @Query("UPDATE channels SET checkedAt = :at WHERE id = :id")
     abstract suspend fun markChecked(id: String, at: Instant)
+
+    // Nest
+
+    @Query("SELECT * FROM nest ORDER BY position")
+    abstract fun nest(): Flow<List<NestRow>>
+
+    @Query("SELECT * FROM nest ORDER BY position")
+    abstract suspend fun nestRows(): List<NestRow>
+
+    @Upsert
+    protected abstract suspend fun saveNest(rows: List<NestRow>)
+
+    /** Adds a channel at the end, unless it is there already. */
+    @Transaction
+    open suspend fun addToNest(channel: Channel) {
+        val rows = nestRows()
+        if (rows.any { it.id == channel.id }) return
+        val position = (rows.lastOrNull()?.position ?: -1) + 1
+        saveNest(listOf(channel.toNestRow(position)))
+    }
+
+    @Query("DELETE FROM nest WHERE id = :id")
+    abstract suspend fun removeFromNest(id: String)
+
+    /** Channels that aren't in [ids], such as those of a site that is turned off, go last. */
+    @Transaction
+    open suspend fun orderNest(ids: List<String>) {
+        val rows = nestRows()
+        val places = ids.withIndex().associate { it.value to it.index }
+        saveNest(
+            rows.sortedBy { places[it.id] ?: Int.MAX_VALUE }
+                .mapIndexed { index, row -> row.copy(position = index) },
+        )
+    }
+
+    /** Takes over a new name or picture, without losing what [channel] doesn't tell. */
+    @Transaction
+    open suspend fun updateInNest(channel: Channel) {
+        val old = nestRows().find { it.id == channel.id } ?: return
+        val new = old.copy(
+            name = channel.name.ifEmpty { old.name },
+            avatarUrl = channel.avatarUrl ?: old.avatarUrl,
+            subscriberCount = channel.subscriberCount ?: old.subscriberCount,
+        )
+        if (new != old) saveNest(listOf(new))
+    }
+
+    @Query("DELETE FROM nest")
+    protected abstract suspend fun deleteNest()
+
+    @Query("SELECT * FROM opened_channels ORDER BY at DESC")
+    abstract fun openedChannels(): Flow<List<OpenedChannelRow>>
+
+    @Transaction
+    open suspend fun addOpenedChannel(row: OpenedChannelRow, keep: Int) {
+        saveOpenedChannel(row)
+        pruneOpenedChannels(keep)
+    }
+
+    @Upsert
+    protected abstract suspend fun saveOpenedChannel(row: OpenedChannelRow)
+
+    @Query(
+        """DELETE FROM opened_channels WHERE id NOT IN
+        (SELECT id FROM opened_channels ORDER BY at DESC LIMIT :keep)""",
+    )
+    protected abstract suspend fun pruneOpenedChannels(keep: Int)
+
+    @Query("DELETE FROM opened_channels")
+    abstract suspend fun deleteOpenedChannels()
 
     // Events
 
@@ -434,6 +505,12 @@ internal abstract class LibraryDao {
         addPlaylists(backup.playlists)
         addPlaylistItems(backup.playlistItems)
         saveSearches(backup.searches)
+        // A backup from before there was a Nest says nothing about it.
+        backup.nest?.let {
+            deleteNest()
+            saveNest(it)
+        }
+        deleteOpenedChannels()
     }
 
     @Query("DELETE FROM channels")
@@ -460,6 +537,9 @@ internal abstract class LibraryDao {
             FROM downloads d JOIN videos v ON v.id = d.videoId"""
     }
 }
+
+private fun Channel.toNestRow(position: Int) =
+    NestRow(id, name, avatarUrl, subscriberCount, position)
 
 internal fun merge(known: VideoRow?, new: VideoRow, datesAreExact: Boolean): VideoRow {
     if (known == null) return new

@@ -60,10 +60,13 @@ internal fun FeedScreen(
     padding: PaddingValues,
     onFindChannels: () -> Unit,
     onConnect: () -> Unit,
+    /** False while the user swipes to or from it. */
+    isOpen: Boolean,
 ) {
     val state by model.state.collectAsStateWithLifecycle()
     val grid = rememberLazyGridState()
-    LaunchedEffect(grid) {
+    LaunchedEffect(grid, isOpen) {
+        if (!isOpen) return@LaunchedEffect
         // A video counts as shown once it has stayed on screen for a second.
         snapshotFlow { grid.layoutInfo.visibleItemsInfo.mapNotNull { it.key as? String } }
             .collectLatest {
@@ -199,7 +202,7 @@ internal fun ChannelRow(channel: Channel, onClick: () -> Unit, trailing: @Compos
         Column(Modifier.weight(1f)) {
             Text(
                 channel.name, style = MaterialTheme.typography.titleMedium,
-                maxLines = 1, overflow = TextOverflow.Ellipsis,
+                maxLines = 2, overflow = TextOverflow.Ellipsis,
             )
             channel.subscriberCount?.let {
                 Text(
@@ -263,6 +266,7 @@ internal fun ChannelScreen(
     model: ChannelViewModel,
     subscribed: Boolean,
     onSubscribed: (Channel, Boolean) -> Unit,
+    nest: NestActions,
     actions: VideoActions,
     padding: PaddingValues,
 ) {
@@ -285,6 +289,7 @@ internal fun ChannelScreen(
                     ChannelRow(channel, onClick = {}) {
                         SubscribeButton(subscribed) { onSubscribed(channel, it) }
                     }
+                    Row(Modifier.padding(horizontal = 16.dp)) { NestChip(channel, nest) }
                     channel.description?.let {
                         Text(
                             it, Modifier.padding(horizontal = 16.dp),

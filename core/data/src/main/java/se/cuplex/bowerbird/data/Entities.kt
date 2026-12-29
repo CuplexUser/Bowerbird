@@ -75,6 +75,33 @@ data class PlaylistRow(
 )
 data class PlaylistItemRow(val playlistId: Long, val videoId: String, val position: Int)
 
+/**
+ * A channel that the user put in the Nest. It has nothing to do with the subscriptions, so it isn't
+ * in the same table, where syncing an account could remove it.
+ */
+@Entity(tableName = "nest")
+data class NestRow(
+    @PrimaryKey val id: String,
+    val name: String,
+    val avatarUrl: String?,
+    val subscriberCount: Long?,
+    val position: Int,
+) {
+    fun toChannel() = Channel(id, name, avatarUrl, subscriberCount)
+}
+
+/** A channel whose page was opened, to suggest it for the Nest. */
+@Entity(tableName = "opened_channels")
+data class OpenedChannelRow(
+    @PrimaryKey val id: String,
+    val name: String,
+    val avatarUrl: String?,
+    val subscriberCount: Long?,
+    val at: Instant,
+) {
+    fun toChannel() = Channel(id, name, avatarUrl, subscriberCount)
+}
+
 internal data class SubscriptionRow(
     @Embedded val channel: ChannelRow,
     val newestAt: Instant?,

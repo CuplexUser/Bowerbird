@@ -10,23 +10,22 @@ import org.json.JSONObject
 import se.cuplex.bowerbird.BowerbirdApp
 import java.io.IOException
 import java.time.Instant
-import java.util.zip.GZIPInputStream
-import java.util.zip.GZIPOutputStream
 
 /**
- * Saves subscriptions, history and settings to a file that the user keeps, and brings them back.
+ * Saves the Nest, subscriptions, playlists, history and settings to a file that the user keeps, and
+ * brings them back. [BackupFormat] says what the file looks like.
  * Sign-ins are left out, because anyone with the file could use them.
  */
 internal class BackupFile(private val app: BowerbirdApp) {
     /** Returns what to tell the user. */
     suspend fun save(file: Uri): String = attempt("The backup could not be saved.") {
-        val content = JSONObject().put("app", APP).put("format", FORMAT)
+        val content = JSONObject().put("app", APP)
             .put("createdAt", Instant.now().toString())
             .put("settings", app.settings.toJson()).put("library", app.library.backup())
         withContext(Dispatchers.IO) {
             val output = app.contentResolver.openOutputStream(file, "wt")
                 ?: throw IOException("No such file")
-            GZIPOutputStream(output).use { it.write(content.toString().toByteArray()) }
+            output.use { BackupFormat.write(content.toString(), it) }
         }
         "The backup is saved."
     }
@@ -35,22 +34,20 @@ internal class BackupFile(private val app: BowerbirdApp) {
         val content = withContext(Dispatchers.IO) {
             val input = app.contentResolver.openInputStream(file)
                 ?: throw IOException("No such file")
-            JSONObject(GZIPInputStream(input).use { it.readBytes().decodeToString() })
+            JSONObject(input.use(BackupFormat::read))
         }
         if (content.getString("app") != APP) throw JSONException("Made by another app")
-        if (content.getInt("format") > FORMAT) {
-            return@attempt "This backup was made by a newer version of Bowerbird. " +
-                "Update the app first."
-        }
         app.library.restore(content.getJSONObject("library"))
         app.settings.restore(content.getJSONObject("settings"))
-        "Your subscriptions, history and settings are restored."
+        "The backup is restored."
     }
 
     private suspend fun attempt(failure: String, block: suspend () -> String): String = try {
         block()
     } catch (e: CancellationException) {
         throw e
+    } catch (e: BackupException) {
+        e.message!!
     } catch (e: Exception) {
         Log.w("BowerbirdBackup", "Failed", e)
         failure
@@ -58,6 +55,5 @@ internal class BackupFile(private val app: BowerbirdApp) {
 
     private companion object {
         const val APP = "bowerbird"
-        const val FORMAT = 1
     }
 }

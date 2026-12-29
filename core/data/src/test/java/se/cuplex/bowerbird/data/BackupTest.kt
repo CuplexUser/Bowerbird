@@ -4,6 +4,7 @@ import org.json.JSONArray
 import org.json.JSONException
 import org.json.JSONObject
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertNull
 import org.junit.Assert.assertThrows
 import org.junit.Test
 import se.cuplex.bowerbird.model.Reaction
@@ -39,8 +40,12 @@ class BackupTest {
         val searches = listOf(
             SearchRow(SearchKind.VIDEOS, "wood \"joints\"", at), SearchRow(SearchKind.CHANNELS, "Ann", at),
         )
+        val nest = listOf(
+            NestRow("yt:c", "Cy", "https://c", 3, 0), NestRow("yt:a", "Ann", null, null, 1),
+        )
         val saved = Backup(
             channels, listOf(video), events, positions, impressions, playlists, items, searches,
+            nest,
         ).toJson()
         val back = Backup.read(JSONObject(saved.toString()))
         assertEquals(playlists, back.playlists)
@@ -51,15 +56,18 @@ class BackupTest {
         assertEquals(positions, back.positions)
         assertEquals(impressions, back.impressions)
         assertEquals(searches, back.searches)
+        assertEquals(nest, back.nest)
     }
 
     @Test
-    fun `a backup from before there were playlists and searches still works`() {
+    fun `a backup from before there were playlists, searches and a Nest still works`() {
         val old = JSONObject()
         listOf("channels", "videos", "events", "positions", "impressions")
             .forEach { old.put(it, JSONArray()) }
         assertEquals(emptyList<PlaylistRow>(), Backup.read(old).playlists)
         assertEquals(emptyList<SearchRow>(), Backup.read(old).searches)
+        // Restoring it then leaves the Nest alone, instead of emptying it.
+        assertNull(Backup.read(old).nest)
     }
 
     @Test

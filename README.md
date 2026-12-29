@@ -17,9 +17,11 @@ history on your phone. It is named after the bird that collects things it likes.
   one channel can appear.
 - **New to you:** recommendations from channels you don't subscribe to, found through videos
   you enjoyed.
+- **Nest:** a few channels of your own choice, in your own order. Tap one and pick from its videos,
+  newest first. Nothing gets in there by itself, and it doesn't matter whether you are subscribed.
 - **Subscriptions:** a plain chronological list, with no algorithm.
-- **Channels:** all your subscriptions on one page, by newest video, last watched, most watched, name,
-  or when you added them.
+- **Channels:** all your subscriptions on one page, by newest video, last watched, most watched, or
+  name.
 - **Live:** what your channels are streaming now, and popular streams from both sites.
 - **Live chat** with channel emotes. Messages that moderators remove disappear here too. You can
   write yourself, hide people or words, and read the recorded chat of past YouTube streams.
@@ -34,6 +36,7 @@ history on your phone. It is named after the bird that collects things it likes.
   Rumble, where the sound comes with the smallest picture there is.
 - **Background playback**, in a small window over other apps or with only the sound, and a
   mini-player.
+- **Library:** your history, downloads and playlists in one place.
 - **Playlists** with videos from both sites, which play on by themselves. Drag the videos into the
   order you want. You can import your playlists from YouTube, except Watch later, which YouTube
   doesn't let apps read.
@@ -46,7 +49,8 @@ history on your phone. It is named after the bird that collects things it likes.
 - **Connect YouTube** to copy your subscriptions and likes once a day, from the channel you
   choose. Or import subscriptions from a file that NewPipe or PipePipe exported.
 - **Sign in to Rumble** on Rumble's own page to copy the channels you follow.
-- **Backup** of subscriptions, playlists, history and settings to a file, without any sign-ins.
+- **Backup** of the Nest, subscriptions, playlists, history and settings to a `.bowerbird` file,
+  without any sign-ins.
 - **Update check** that only installs files signed with the same key as the app you have.
 
 The only thing Bowerbird ever changes at YouTube or Rumble is adding the chat messages you write.
@@ -58,8 +62,8 @@ The YouTube feeds, playback, listening, playlists with their import, the themes 
 were tested on a Galaxy S22+ with Android 16 on December 27, 2026, and so was reading YouTube's
 live chat. Rumble, backup, reordering playlists, the NewPipe import, the error screen and the
 update check were tested on an emulator with Android 14 on the same day. Downloads from Rumble, recent
-searches, and choosing playlists were tested there on December 29, and downloads from YouTube on the
-phone.
+searches, choosing playlists, and restoring old and new backups were tested there on December 29, and
+downloads from YouTube, the Nest and the new tabs on the phone.
 
 Not tried in the app yet:
 
@@ -152,6 +156,9 @@ Then build, and install on a connected phone (Android 8.0 or later):
 ./gradlew :app:assembleDebug
 adb install -r app/build/outputs/apk/debug/app-debug.apk
 ```
+
+The debug app is called "Bowerbird debug" and has a green icon. It has its own data, so it can be on the
+same phone as the release.
 
 On Windows, `.\run` lists shorter commands for this and everything below, such as `.\run install`.
 `.\run doctor` checks that the tools and keys are there.

@@ -30,6 +30,7 @@ import kotlinx.coroutines.withContext
 import se.cuplex.bowerbird.BowerbirdApp
 import se.cuplex.bowerbird.BuildConfig
 import se.cuplex.bowerbird.sharing.BackupFile
+import se.cuplex.bowerbird.sharing.BackupFormat
 import se.cuplex.bowerbird.sharing.ErrorReport
 import java.time.LocalDate
 
@@ -48,7 +49,7 @@ internal fun BackupSection(app: BowerbirdApp) = Column {
         }
     }
     val save = rememberLauncherForActivityResult(
-        ActivityResultContracts.CreateDocument("application/gzip"),
+        ActivityResultContracts.CreateDocument("application/octet-stream"),
     ) { if (it != null) run { backup.save(it) } }
     val open = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) {
         restoring = it
@@ -56,13 +57,13 @@ internal fun BackupSection(app: BowerbirdApp) = Column {
 
     Heading("Backup")
     Explanation(
-        "A file with your subscriptions, watch history and settings, for moving to another " +
-            "phone. Sign-ins are not in it.",
+        "A file with your Nest, subscriptions, playlists, watch history and settings, for " +
+            "moving to another phone. Sign-ins and downloads are not in it.",
     )
     result?.let { Text(it, Modifier.padding(top = 12.dp)) }
     Buttons {
         FilledTonalButton(
-            { save.launch("bowerbird-${LocalDate.now()}.json.gz") }, enabled = !busy,
+            { save.launch("backup-${LocalDate.now()}.${BackupFormat.EXTENSION}") }, enabled = !busy,
         ) { Text("Save backup") }
         TextButton({ open.launch(arrayOf("*/*")) }, enabled = !busy) { Text("Restore") }
     }
@@ -80,8 +81,8 @@ internal fun BackupSection(app: BowerbirdApp) = Column {
             title = { Text("Restore this backup?") },
             text = {
                 Text(
-                    "It replaces the subscriptions, watch history and settings that are in the " +
-                        "app now.",
+                    "It replaces the Nest, subscriptions, playlists, watch history and " +
+                        "settings that are in the app now.",
                 )
             },
         )

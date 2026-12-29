@@ -15,6 +15,8 @@ internal class Backup(
     val playlists: List<PlaylistRow>,
     val playlistItems: List<PlaylistItemRow>,
     val searches: List<SearchRow>,
+    /** In their order. Null when the backup is from before there was a Nest. */
+    val nest: List<NestRow>?,
 ) {
     fun toJson(): JSONObject = JSONObject()
         .put(
@@ -79,6 +81,13 @@ internal class Backup(
                 put("kind", it.kind.name).put("text", it.text).put("at", it.at.toEpochMilli())
             },
         )
+        .putOpt(
+            "nest",
+            nest?.toArray {
+                put("id", it.id).put("name", it.name).putOpt("avatar", it.avatarUrl)
+                    .putOpt("subscribers", it.subscriberCount)
+            },
+        )
 
     companion object {
         /** Throws a JSONException if anything that matters is missing. */
@@ -140,6 +149,12 @@ internal class Backup(
                     val kind = SearchKind.entries.find { kind -> kind.name == it.getString("kind") }
                         ?: return@mapNotNull null
                     SearchRow(kind, it.getString("text"), Instant.ofEpochMilli(it.getLong("at")))
+                },
+                if (!saved.has("nest")) null else saved.rows("nest") { this }.mapIndexed { index, it ->
+                    NestRow(
+                        it.getString("id"), it.getString("name"), it.text("avatar"),
+                        it.number("subscribers"), index,
+                    )
                 },
             )
         }
