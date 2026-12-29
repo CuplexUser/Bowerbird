@@ -13,7 +13,8 @@ import kotlin.math.abs
 /**
  * Reports downward drags that start in the top [area] pixels. It looks at touches before the
  * video view does, because that view would otherwise claim them all. Taps and sideways drags,
- * such as on the seek bar, still reach the view.
+ * such as on the seek bar, still reach the view. A second finger ends the drag, because that is a
+ * [pinch].
  */
 internal fun Modifier.dragDown(
     key: Any?,
@@ -29,8 +30,12 @@ internal fun Modifier.dragDown(
         var moved = Offset.Zero
         var dragging = false
         while (true) {
-            val change = awaitPointerEvent(PointerEventPass.Initial).changes
-                .firstOrNull { it.id == down.id } ?: break
+            val changes = awaitPointerEvent(PointerEventPass.Initial).changes
+            if (changes.count { it.pressed } > 1) {
+                if (dragging) onEnd(0f, 0f)
+                return@awaitEachGesture
+            }
+            val change = changes.firstOrNull { it.id == down.id } ?: break
             moved += change.positionChange()
             tracker.addPosition(change.uptimeMillis, change.position)
             if (!dragging) {

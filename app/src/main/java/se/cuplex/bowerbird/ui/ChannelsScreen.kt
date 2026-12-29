@@ -42,8 +42,10 @@ import androidx.compose.ui.platform.LocalFocusManager
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import se.cuplex.bowerbird.ChannelSize
 import se.cuplex.bowerbird.R
 import se.cuplex.bowerbird.data.ChannelOrder
 import se.cuplex.bowerbird.data.Subscription
@@ -177,7 +179,7 @@ internal fun ChannelsScreen(
             return@Column
         }
         LazyVerticalGrid(
-            GridCells.Adaptive(108.dp), Modifier.fillMaxSize(), grid,
+            channelColumns(), Modifier.fillMaxSize(), grid,
             contentPadding = PaddingValues(horizontal = 8.dp, vertical = 8.dp),
         ) {
             items(shown, key = { it.channel.id }) { subscription ->
@@ -194,6 +196,24 @@ internal fun ChannelsScreen(
     }
 }
 
+/** How large the picture of a channel is. */
+internal val ChannelSize.picture: Dp
+    get() = when (this) {
+        ChannelSize.SMALL -> 60.dp
+        ChannelSize.MEDIUM -> 80.dp
+        ChannelSize.LARGE -> 120.dp
+    }
+
+/** Four, three or two next to each other on most phones. */
+@Composable
+internal fun channelColumns() = GridCells.Adaptive(
+    when (LocalLook.current.channelSize) {
+        ChannelSize.SMALL -> 84.dp
+        ChannelSize.MEDIUM -> 108.dp
+        ChannelSize.LARGE -> 150.dp
+    },
+)
+
 @Composable
 internal fun ChannelTile(channel: Channel, detail: String?, modifier: Modifier) =
     Column(
@@ -201,7 +221,8 @@ internal fun ChannelTile(channel: Channel, detail: String?, modifier: Modifier) 
             .padding(horizontal = 6.dp, vertical = 10.dp),
         horizontalAlignment = Alignment.CenterHorizontally,
     ) {
-        Avatar(channel, Modifier.size(80.dp))
+        val size = LocalLook.current.channelSize
+        Avatar(channel, Modifier.size(size.picture))
         Text(
             channel.name, Modifier.padding(top = 8.dp),
             style = MaterialTheme.typography.labelLarge, maxLines = 2,
@@ -209,7 +230,10 @@ internal fun ChannelTile(channel: Channel, detail: String?, modifier: Modifier) 
         )
         if (detail != null) {
             Text(
-                detail, style = MaterialTheme.typography.bodySmall, maxLines = 1,
+                // There is no room for all of "30 minutes ago" on a small one.
+                if (size == ChannelSize.SMALL) detail.removeSuffix(" ago") else detail,
+                style = MaterialTheme.typography.bodySmall, maxLines = 1,
+                overflow = TextOverflow.Ellipsis, textAlign = TextAlign.Center,
                 color = MaterialTheme.colorScheme.onSurfaceVariant,
             )
         }

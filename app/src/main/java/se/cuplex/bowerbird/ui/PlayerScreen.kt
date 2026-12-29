@@ -24,12 +24,12 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.foundation.layout.width
-import androidx.compose.foundation.selection.toggleable
-import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.selection.toggleable
+import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.AssistChip
 import androidx.compose.material3.Button
@@ -46,26 +46,26 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
-import se.cuplex.bowerbird.Settings
-import kotlinx.coroutines.delay
-import java.util.concurrent.atomic.AtomicLong
-import androidx.compose.runtime.saveable.rememberSaveable
-import androidx.compose.runtime.produceState
 import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.mutableStateListOf
 import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.produceState
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.rememberUpdatedState
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.hapticfeedback.HapticFeedbackType
 import androidx.compose.ui.layout.boundsInParent
 import androidx.compose.ui.layout.onGloballyPositioned
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.platform.LocalHapticFeedback
 import androidx.compose.ui.platform.LocalView
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.semantics.Role
@@ -79,14 +79,19 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.viewinterop.AndroidView
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.media3.common.Player
+import androidx.media3.common.VideoSize
 import androidx.media3.common.util.UnstableApi
+import androidx.media3.ui.AspectRatioFrameLayout
 import androidx.media3.ui.PlayerView
 import coil3.asDrawable
 import coil3.imageLoader
 import coil3.request.ImageRequest
+import java.util.concurrent.atomic.AtomicLong
 import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 import se.cuplex.bowerbird.R
+import se.cuplex.bowerbird.Settings
 import se.cuplex.bowerbird.model.Channel
 import se.cuplex.bowerbird.model.ChatMessage
 import se.cuplex.bowerbird.model.Video
@@ -97,6 +102,9 @@ import se.cuplex.bowerbird.source.VideoSource
 internal class PlayerActions(
     val collapse: () -> Unit,
     val setFullscreen: (Boolean) -> Unit,
+    /** Whether the picture fills the whole screen, which cuts off what doesn't fit. */
+    val fillsScreen: Boolean,
+    val setFillsScreen: (Boolean) -> Unit,
     val setSubscribed: (Channel, Boolean) -> Unit,
     val setLiked: (Video, Boolean) -> Unit,
     val save: (Video) -> Unit,
@@ -130,6 +138,13 @@ internal fun PlayerScreen(
     val scope = rememberCoroutineScope()
     val offset = remember { Animatable(0f) }
     var videoBottom by remember { mutableFloatStateOf(0f) }
+    val canFill = videoOnly && showControls && rememberIsWide(controller.player)
+    val haptics = LocalHapticFeedback.current
+    var notice by remember { mutableStateOf<String?>(null) }
+    LaunchedEffect(notice) {
+        delay(1_200)
+        notice = null
+    }
     val density = LocalDensity.current
     val farEnough = with(density) { 120.dp.toPx() }
     val fastEnough = with(density) { 800.dp.toPx() }
@@ -139,7 +154,18 @@ internal fun PlayerScreen(
             if (!showControls) {
                 Modifier
             } else {
-                Modifier.dragDown(
+                val fills by rememberUpdatedState(player.fillsScreen)
+                val setFills by rememberUpdatedState(player.setFillsScreen)
+                val onPinch = remember {
+                    { apart: Boolean ->
+                        if (apart != fills) {
+                            setFills(apart)
+                            haptics.performHapticFeedback(HapticFeedbackType.LongPress)
+                            notice = if (apart) "Fills the screen" else "Whole picture"
+                        }
+                    }
+                }
+                Modifier.then(if (canFill) Modifier.pinch(onPinch) else Modifier).dragDown(
                     videoOnly, { videoBottom },
                     onDrag = { if (!videoOnly) scope.launch { offset.snapTo(it) } },
                     onEnd = { distance, velocity ->
@@ -155,11 +181,39 @@ internal fun PlayerScreen(
     ) {
         Surface(Modifier.fillMaxSize().graphicsLayer { translationY = offset.value }) {
             PlayerContent(
-                controller, now, source, subscribed, liked, videoOnly, showControls, player,
-                videos, comments, chat, onVideoBottom = { videoBottom = it },
+                controller, now, source, subscribed, liked, videoOnly, showControls,
+                fills = canFill && player.fillsScreen, player, videos, comments, chat,
+                onVideoBottom = { videoBottom = it },
+            )
+        }
+        notice?.let {
+            Text(
+                it,
+                Modifier.align(Alignment.TopCenter).padding(top = 24.dp).clip(CircleShape)
+                    .background(Color(0xCC0B0E22)).padding(horizontal = 16.dp, vertical = 8.dp),
+                color = Color.White, style = MaterialTheme.typography.labelLarge,
             )
         }
     }
+}
+
+/**
+ * Whether the picture is wider than it is high. An upright one would lose most of itself if it
+ * had to fill a screen on its side.
+ */
+@Composable
+private fun rememberIsWide(player: Player): Boolean {
+    var size by remember(player) { mutableStateOf(player.videoSize) }
+    DisposableEffect(player) {
+        val listener = object : Player.Listener {
+            override fun onVideoSizeChanged(videoSize: VideoSize) {
+                size = videoSize
+            }
+        }
+        player.addListener(listener)
+        onDispose { player.removeListener(listener) }
+    }
+    return size.width * size.pixelWidthHeightRatio > size.height
 }
 
 @Composable
@@ -171,6 +225,7 @@ private fun PlayerContent(
     liked: Boolean,
     videoOnly: Boolean,
     showControls: Boolean,
+    fills: Boolean,
     player: PlayerActions,
     videos: VideoActions,
     comments: CommentsViewModel,
@@ -191,7 +246,7 @@ private fun PlayerContent(
         ) {
             var controlsVisible by remember { mutableStateOf(true) }
             val listening by controller.listening.collectAsStateWithLifecycle()
-            VideoSurface(controller, showControls, videoOnly, player.setFullscreen) {
+            VideoSurface(controller, showControls, videoOnly, player.setFullscreen, fills) {
                 controlsVisible = it
             }
             when {
@@ -241,6 +296,8 @@ internal fun VideoSurface(
     showControls: Boolean,
     fullscreen: Boolean,
     onFullscreen: ((Boolean) -> Unit)?,
+    /** Whether to enlarge the picture until there are no bars next to it. */
+    fills: Boolean = false,
     onControlsVisible: (Boolean) -> Unit = {},
 ) {
     val now by controller.state.collectAsStateWithLifecycle()
@@ -265,6 +322,11 @@ internal fun VideoSurface(
         update = { view ->
             view.player = controller.player
             view.useController = showControls
+            view.resizeMode = if (fills) {
+                AspectRatioFrameLayout.RESIZE_MODE_ZOOM
+            } else {
+                AspectRatioFrameLayout.RESIZE_MODE_FIT
+            }
             // Shown while there is only sound.
             view.defaultArtwork = picture
             if (onFullscreen != null) {

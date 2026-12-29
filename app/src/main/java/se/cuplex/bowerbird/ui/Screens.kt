@@ -34,6 +34,7 @@ import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.collectLatest
+import se.cuplex.bowerbird.LargeVideos
 import se.cuplex.bowerbird.data.ChannelOrder
 import se.cuplex.bowerbird.data.Subscription
 import se.cuplex.bowerbird.model.Channel
@@ -65,6 +66,7 @@ internal fun FeedScreen(
 ) {
     val state by model.state.collectAsStateWithLifecycle()
     val grid = rememberLazyGridState()
+    val large = LocalLook.current.largeVideos != LargeVideos.NOWHERE
     LaunchedEffect(grid, isOpen) {
         if (!isOpen) return@LaunchedEffect
         // A video counts as shown once it has stayed on screen for a second.
@@ -97,7 +99,7 @@ internal fun FeedScreen(
                 "Pull down to check for new videos.",
             )
             else -> LazyVerticalGrid(
-                GridCells.Adaptive(340.dp), Modifier.fillMaxSize(), grid,
+                videoColumns(large), Modifier.fillMaxSize(), grid,
                 contentPadding = PaddingValues(top = 4.dp, bottom = 16.dp),
             ) {
                 if (state.failedChannels > 0) {
@@ -113,8 +115,8 @@ internal fun FeedScreen(
                 }
                 items(items, key = { it.video.id }) { item ->
                     Column(Modifier.animateItem()) {
-                        VideoCard(
-                            item.video,
+                        VideoItem(
+                            item.video, large,
                             onClick = { actions.play(item.video) },
                             onMenu = { actions.menu(MenuTarget(item.video, item)) },
                             progress = actions.progress(item.video),
@@ -157,6 +159,7 @@ internal fun SubscriptionsScreen(
     onFindChannels: () -> Unit,
     onConnect: () -> Unit,
 ) = PullToRefreshBox(refreshing, onRefresh, Modifier.fillMaxSize().padding(padding)) {
+    val large = LocalLook.current.largeVideos == LargeVideos.EVERYWHERE
     if (channels == null || videos == null) return@PullToRefreshBox
     if (channels.isEmpty()) {
         Message(
@@ -168,22 +171,23 @@ internal fun SubscriptionsScreen(
         return@PullToRefreshBox
     }
     LazyVerticalGrid(
-        GridCells.Adaptive(380.dp), Modifier.fillMaxSize(),
+        videoColumns(large), Modifier.fillMaxSize(),
         contentPadding = PaddingValues(bottom = 16.dp),
     ) {
         item(span = { GridItemSpan(maxLineSpan) }) {
             ChannelStrip(channels, order, onShowChannels, actions.openChannel)
         }
-        videoRows(videos, actions)
+        videoItems(videos, large, actions)
     }
 }
 
-internal fun androidx.compose.foundation.lazy.grid.LazyGridScope.videoRows(
+internal fun androidx.compose.foundation.lazy.grid.LazyGridScope.videoItems(
     videos: List<Video>,
+    large: Boolean,
     actions: VideoActions,
 ) = items(videos, key = { it.id }) { video ->
-    VideoRow(
-        video,
+    VideoItem(
+        video, large,
         onClick = { actions.play(video) },
         onMenu = { actions.menu(MenuTarget(video)) },
         progress = actions.progress(video),
@@ -272,6 +276,7 @@ internal fun ChannelScreen(
 ) {
     val state by model.state.collectAsStateWithLifecycle()
     val grid = rememberLazyGridState()
+    val large = LocalLook.current.largeVideos == LargeVideos.EVERYWHERE
     LoadMore(grid, model::loadMore)
     val channel = state.channel
     when {
@@ -281,7 +286,7 @@ internal fun ChannelScreen(
         )
         channel == null -> Loading(Modifier.padding(padding))
         else -> LazyVerticalGrid(
-            GridCells.Adaptive(380.dp), Modifier.fillMaxSize().padding(padding), grid,
+            videoColumns(large), Modifier.fillMaxSize().padding(padding), grid,
             contentPadding = PaddingValues(bottom = 16.dp),
         ) {
             item(span = { GridItemSpan(maxLineSpan) }) {
@@ -301,7 +306,7 @@ internal fun ChannelScreen(
                     Spacer(Modifier.height(8.dp))
                 }
             }
-            videoRows(state.videos, actions)
+            videoItems(state.videos, large, actions)
             loadingMore(state.loading)
         }
     }

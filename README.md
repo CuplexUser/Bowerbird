@@ -43,8 +43,12 @@ history on your phone. It is named after the bird that collects things it likes.
 - **Why am I seeing this?** shows the real numbers behind every recommendation.
 - Settings for how much of For you comes from new channels, for hiding Shorts, and for pausing
   the history.
+- **Fill the screen:** spread two fingers in fullscreen to remove the black bars, and pinch to see
+  the whole picture again.
 - Up to 1080p, with separate limits for Wi-Fi and mobile data in the settings.
-- Light, dark and nearly black themes, also in the colors of your wallpaper.
+- **Your own look:** light, dark and nearly black themes in six colors or those of your wallpaper,
+  large or compact lists, and larger or smaller channels.
+- **Your own tabs:** choose which one the app opens on, and hide the ones you don't use.
 - Opens YouTube and Rumble links that you tap or share.
 - **Connect YouTube** to copy your subscriptions and likes once a day, from the channel you
   choose. Or import subscriptions from a file that NewPipe or PipePipe exported.

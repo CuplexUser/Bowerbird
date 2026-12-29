@@ -6,7 +6,6 @@ import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
-import androidx.compose.foundation.lazy.grid.GridCells
 import androidx.compose.foundation.lazy.grid.LazyVerticalGrid
 import androidx.compose.foundation.lazy.grid.items
 import androidx.compose.foundation.lazy.grid.rememberLazyGridState
@@ -38,6 +37,7 @@ import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import se.cuplex.bowerbird.LargeVideos
 import se.cuplex.bowerbird.R
 import se.cuplex.bowerbird.model.Channel
 import se.cuplex.bowerbird.source.SearchResult
@@ -145,15 +145,16 @@ internal fun SearchScreen(
             results.isEmpty() -> Message("No results", "Try other words or check the spelling.")
             else -> {
                 val grid = rememberLazyGridState()
+                val large = LocalLook.current.largeVideos == LargeVideos.EVERYWHERE
                 LoadMore(grid, model::loadMore)
                 LazyVerticalGrid(
-                    GridCells.Adaptive(380.dp), Modifier.fillMaxSize(), grid,
+                    videoColumns(large), Modifier.fillMaxSize(), grid,
                     contentPadding = PaddingValues(bottom = 16.dp),
                 ) {
                     items(results, key = ::keyOf) { result ->
                         when (result) {
-                            is SearchResult.OfVideo -> VideoRow(
-                                result.video,
+                            is SearchResult.OfVideo -> VideoItem(
+                                result.video, large,
                                 onClick = { actions.play(result.video) },
                                 onMenu = { actions.menu(MenuTarget(result.video)) },
                                 progress = actions.progress(result.video),

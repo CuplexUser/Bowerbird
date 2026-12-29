@@ -5,12 +5,47 @@ import android.content.SharedPreferences
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
+import org.json.JSONArray
 import org.json.JSONObject
 import se.cuplex.bowerbird.data.ChannelOrder
 import se.cuplex.bowerbird.recommend.FeedSettings
 import kotlin.math.roundToInt
 
 enum class Shade { AUTO, LIGHT, DARK }
+
+/** The color of buttons and everything that is chosen. */
+enum class Accent { BLUE, TEAL, GREEN, AMBER, ROSE, VIOLET }
+
+/** Where videos have a large picture: nowhere, only on Home, or in every list that is browsed. */
+enum class LargeVideos { NOWHERE, HOME, EVERYWHERE }
+
+/** How large channels are in the Nest and on the Channels page. */
+enum class ChannelSize { SMALL, MEDIUM, LARGE }
+
+/** The main parts of the app, in the order of the bar at the bottom. */
+enum class Tab(val title: String, val icon: Int) {
+    HOME("Home", R.drawable.ic_home),
+    NEST("Nest", R.drawable.ic_nest),
+    SUBSCRIPTIONS("Subscriptions", R.drawable.ic_subscriptions),
+    LIBRARY("Library", R.drawable.ic_library),
+    SEARCH("Search", R.drawable.ic_search);
+
+    /** Search has no way to the settings, so the app can't be left with nothing but that. */
+    val canStart get() = this != SEARCH
+}
+
+/** Which tabs there are. The app opens on [start], which is always there. */
+data class TabChoice(val start: Tab = Tab.HOME, val hidden: Set<Tab> = emptySet()) {
+    val shown: List<Tab> get() = Tab.entries.filter { it == start || it !in hidden }
+
+    fun startingOn(tab: Tab) = if (tab.canStart) TabChoice(tab, hidden - tab) else this
+
+    fun showing(tab: Tab, on: Boolean) = when {
+        on -> copy(hidden = hidden - tab)
+        tab == start -> this
+        else -> copy(hidden = hidden + tab)
+    }
+}
 
 /** How the app looks. */
 data class Look(
@@ -20,6 +55,10 @@ data class Look(
     val darker: Boolean = false,
     /** Takes the colors from the wallpaper, which works from Android 12 on. */
     val wallpaper: Boolean = false,
+    /** Has no effect together with [wallpaper]. */
+    val accent: Accent = Accent.BLUE,
+    val largeVideos: LargeVideos = LargeVideos.HOME,
+    val channelSize: ChannelSize = ChannelSize.MEDIUM,
 )
 
 /** What the user has chosen in the settings. */
@@ -86,8 +125,11 @@ class Settings(context: Context) {
 
     private val lookState = MutableStateFlow(
         Look(
-            shadeFrom(stored.getString(SHADE, null)) ?: Shade.AUTO,
+            named(stored.getString(SHADE, null)) ?: Shade.AUTO,
             stored.getBoolean(DARKER, false), stored.getBoolean(WALLPAPER, false),
+            named(stored.getString(ACCENT, null)) ?: Accent.BLUE,
+            named(stored.getString(LARGE_VIDEOS, null)) ?: LargeVideos.HOME,
+            named(stored.getString(CHANNEL_SIZE, null)) ?: ChannelSize.MEDIUM,
         ),
     )
     val look: StateFlow<Look> = lookState.asStateFlow()
@@ -95,10 +137,32 @@ class Settings(context: Context) {
     fun setLook(look: Look) {
         lookState.value = look
         stored.edit().putString(SHADE, look.shade.name).putBoolean(DARKER, look.darker)
-            .putBoolean(WALLPAPER, look.wallpaper).apply()
+            .putBoolean(WALLPAPER, look.wallpaper).putString(ACCENT, look.accent.name)
+            .putString(LARGE_VIDEOS, look.largeVideos.name)
+            .putString(CHANNEL_SIZE, look.channelSize.name).apply()
     }
 
-    private fun shadeFrom(name: String?) = Shade.entries.find { it.name == name }
+    private val tabsState = MutableStateFlow(
+        tabsFrom(
+            stored.getString(START_TAB, null),
+            stored.getStringSet(HIDDEN_TABS, null).orEmpty(),
+        ),
+    )
+    val tabs: StateFlow<TabChoice> = tabsState.asStateFlow()
+
+    fun setTabs(tabs: TabChoice) {
+        tabsState.value = tabs
+        stored.edit().putString(START_TAB, tabs.start.name)
+            .putStringSet(HIDDEN_TABS, tabs.hidden.map { it.name }.toSet()).apply()
+    }
+
+    private fun tabsFrom(start: String?, hidden: Collection<String>) =
+        TabChoice(hidden = hidden.mapNotNull { named<Tab>(it) }.toSet())
+            .startingOn(named<Tab>(start) ?: Tab.HOME)
+
+    /** Null for a name that this version of the app doesn't know. */
+    private inline fun <reified T : Enum<T>> named(name: String?): T? =
+        enumValues<T>().find { it.name == name }
 
     private val floatingState = MutableStateFlow(stored.getBoolean(FLOATING, true))
 
@@ -110,13 +174,23 @@ class Settings(context: Context) {
         stored.edit().putBoolean(FLOATING, on).apply()
     }
 
+    private val fillsState = MutableStateFlow(stored.getBoolean(FILLS_SCREEN, false))
+
+    /** Whether a video in fullscreen is enlarged until there are no bars next to it. */
+    val fillsScreen: StateFlow<Boolean> = fillsState.asStateFlow()
+
+    fun setFillsScreen(on: Boolean) {
+        fillsState.value = on
+        stored.edit().putBoolean(FILLS_SCREEN, on).apply()
+    }
+
     fun setLookForUpdates(on: Boolean) {
         updatesState.value = on
         stored.edit().putBoolean(UPDATES, on).apply()
     }
 
     private val orderState = MutableStateFlow(
-        orderFrom(stored.getString(CHANNEL_ORDER, null)) ?: ChannelOrder.NEWEST,
+        named(stored.getString(CHANNEL_ORDER, null)) ?: ChannelOrder.NEWEST,
     )
 
     /** How the list of subscriptions is sorted. */
@@ -126,8 +200,6 @@ class Settings(context: Context) {
         orderState.value = order
         stored.edit().putString(CHANNEL_ORDER, order.name).apply()
     }
-
-    private fun orderFrom(name: String?) = ChannelOrder.entries.find { it.name == name }
 
     private val wordsState = MutableStateFlow(stored.getString(CHAT_WORDS, "").orEmpty())
 
@@ -158,8 +230,12 @@ class Settings(context: Context) {
     fun toJson(): JSONObject = JSONObject().put(DISCOVERY, discoveryPercent)
         .put(HIDE_SHORTS, feed.value.hideShorts).put(SAVE_HISTORY, saveHistory.value)
         .put(RUMBLE, rumble.value).put(UPDATES, lookForUpdates.value)
-        .put(FLOATING, floatingWindow.value).put(SHADE, look.value.shade.name)
+        .put(FILLS_SCREEN, fillsScreen.value).put(FLOATING, floatingWindow.value)
+        .put(SHADE, look.value.shade.name)
         .put(DARKER, look.value.darker).put(WALLPAPER, look.value.wallpaper)
+        .put(ACCENT, look.value.accent.name).put(LARGE_VIDEOS, look.value.largeVideos.name)
+        .put(CHANNEL_SIZE, look.value.channelSize.name).put(START_TAB, tabs.value.start.name)
+        .put(HIDDEN_TABS, JSONArray(tabs.value.hidden.map { it.name }))
         .put(CHANNEL_ORDER, channelOrder.value.name).put(CHAT_WORDS, hiddenChatWords.value)
         .put(CHAT_PEOPLE, JSONObject(hiddenChatPeople.value))
         .put("wifiHeight", wifiHeight.value).put("mobileHeight", mobileHeight.value)
@@ -178,14 +254,21 @@ class Settings(context: Context) {
         setRumble(saved.optBoolean(RUMBLE, rumble.value))
         setLookForUpdates(saved.optBoolean(UPDATES, lookForUpdates.value))
         setFloatingWindow(saved.optBoolean(FLOATING, floatingWindow.value))
+        setFillsScreen(saved.optBoolean(FILLS_SCREEN, fillsScreen.value))
         setLook(
             Look(
-                shadeFrom(saved.optString(SHADE)) ?: look.value.shade,
+                named(saved.optString(SHADE)) ?: look.value.shade,
                 saved.optBoolean(DARKER, look.value.darker),
                 saved.optBoolean(WALLPAPER, look.value.wallpaper),
+                named(saved.optString(ACCENT)) ?: look.value.accent,
+                named(saved.optString(LARGE_VIDEOS)) ?: look.value.largeVideos,
+                named(saved.optString(CHANNEL_SIZE)) ?: look.value.channelSize,
             ),
         )
-        orderFrom(saved.optString(CHANNEL_ORDER))?.let(::setChannelOrder)
+        saved.optJSONArray(HIDDEN_TABS)?.let { hidden ->
+            setTabs(tabsFrom(saved.optString(START_TAB), List(hidden.length(), hidden::optString)))
+        }
+        named<ChannelOrder>(saved.optString(CHANNEL_ORDER))?.let(::setChannelOrder)
         setHiddenChatWords(saved.optString(CHAT_WORDS, hiddenChatWords.value))
         saved.optJSONObject(CHAT_PEOPLE)?.let { people ->
             setHiddenChatPeople(people.keys().asSequence().associateWith(people::getString))
@@ -225,10 +308,16 @@ class Settings(context: Context) {
         private const val SAVE_HISTORY = "saveHistory"
         private const val RUMBLE = "rumble"
         private const val UPDATES = "lookForUpdates"
+        private const val FILLS_SCREEN = "fillsScreen"
         private const val FLOATING = "floatingWindow"
         private const val SHADE = "shade"
         private const val DARKER = "darker"
         private const val WALLPAPER = "wallpaperColors"
+        private const val ACCENT = "accent"
+        private const val LARGE_VIDEOS = "largeVideos"
+        private const val CHANNEL_SIZE = "channelSize"
+        private const val START_TAB = "startTab"
+        private const val HIDDEN_TABS = "hiddenTabs"
         private const val CHANNEL_ORDER = "channelOrder"
         private const val CHAT_WORDS = "hiddenChatWords"
         private const val CHAT_PEOPLE = "hiddenChatPeople"

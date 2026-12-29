@@ -1,41 +1,57 @@
 package se.cuplex.bowerbird.ui
 
+import androidx.compose.foundation.background
+import androidx.compose.foundation.border
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
-import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.selection.selectable
+import androidx.compose.foundation.selection.selectableGroup
 import androidx.compose.foundation.selection.toggleable
+import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.ExperimentalMaterial3Api
+import androidx.compose.material3.FilterChip
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedTextField
-import androidx.compose.material3.TextButton
 import androidx.compose.material3.SegmentedButton
 import androidx.compose.material3.SegmentedButtonDefaults
 import androidx.compose.material3.SingleChoiceSegmentedButtonRow
 import androidx.compose.material3.Slider
 import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import kotlin.math.roundToInt
 import kotlinx.coroutines.launch
+import se.cuplex.bowerbird.Accent
 import se.cuplex.bowerbird.BowerbirdApp
+import se.cuplex.bowerbird.ChannelSize
+import se.cuplex.bowerbird.LargeVideos
 import se.cuplex.bowerbird.Settings
 import se.cuplex.bowerbird.Shade
-import kotlin.math.roundToInt
+import se.cuplex.bowerbird.Tab
 
 @Composable
 internal fun SettingsScreen(
@@ -48,6 +64,7 @@ internal fun SettingsScreen(
 ) {
     AccountSection(app, onRumblePage)
     LookSettings(app.settings)
+    TabSettings(app.settings)
     RecommendationSettings(app.settings)
     ChatSettings(app.settings)
     Heading("Video quality")
@@ -97,24 +114,16 @@ private fun DownloadSettings(app: BowerbirdApp) {
 private fun LookSettings(settings: Settings) {
     val look by settings.look.collectAsStateWithLifecycle()
     Heading("Appearance")
-    SingleChoiceSegmentedButtonRow(Modifier.fillMaxWidth().padding(top = 16.dp)) {
-        Shade.entries.forEachIndexed { index, shade ->
-            SegmentedButton(
-                selected = shade == look.shade,
-                onClick = { settings.setLook(look.copy(shade = shade)) },
-                shape = SegmentedButtonDefaults.itemShape(index, Shade.entries.size),
-                icon = {},
-            ) {
-                Text(
-                    when (shade) {
-                        Shade.AUTO -> "Auto"
-                        Shade.LIGHT -> "Light"
-                        Shade.DARK -> "Dark"
-                    },
-                )
+    Segments(
+        Shade.entries, look.shade, Modifier.padding(top = 16.dp),
+        {
+            when (it) {
+                Shade.AUTO -> "Auto"
+                Shade.LIGHT -> "Light"
+                Shade.DARK -> "Dark"
             }
-        }
-    }
+        },
+    ) { settings.setLook(look.copy(shade = it)) }
     Choice(
         "Darker", "Makes the dark theme nearly black, which also saves some battery", look.darker,
     ) { settings.setLook(look.copy(darker = it)) }
@@ -123,6 +132,81 @@ private fun LookSettings(settings: Settings) {
             "Wallpaper colors", "Uses the colors of your phone's background", look.wallpaper,
         ) { settings.setLook(look.copy(wallpaper = it)) }
     }
+    Subheading("Color")
+    Row(Modifier.selectableGroup()) {
+        Accent.entries.forEach { accent ->
+            ColorButton(
+                accent.sample(look), accent.name.lowercase().replaceFirstChar(Char::uppercase),
+                chosen = accent == look.accent && !(look.wallpaper && hasWallpaperColors),
+            ) { settings.setLook(look.copy(accent = accent, wallpaper = false)) }
+        }
+    }
+    Subheading("Large videos")
+    Segments(
+        LargeVideos.entries, look.largeVideos, Modifier,
+        {
+            when (it) {
+                LargeVideos.NOWHERE -> "Nowhere"
+                LargeVideos.HOME -> "On Home"
+                LargeVideos.EVERYWHERE -> "Everywhere"
+            }
+        },
+    ) { settings.setLook(look.copy(largeVideos = it)) }
+    Explanation(
+        when (look.largeVideos) {
+            LargeVideos.NOWHERE -> "Every list is compact, which shows the most videos at once"
+            LargeVideos.HOME -> "Subscriptions, channels and search are compact"
+            LargeVideos.EVERYWHERE -> "Only your history, downloads and playlists are compact"
+        },
+    )
+    Subheading("Channels in the Nest")
+    Segments(
+        ChannelSize.entries, look.channelSize, Modifier,
+        {
+            when (it) {
+                ChannelSize.SMALL -> "Small"
+                ChannelSize.MEDIUM -> "Medium"
+                ChannelSize.LARGE -> "Large"
+            }
+        },
+    ) { settings.setLook(look.copy(channelSize = it)) }
+    Explanation("Also on the page with all your subscriptions")
+}
+
+@Composable
+private fun ColorButton(color: Color, name: String, chosen: Boolean, onChoose: () -> Unit) = Box(
+    Modifier.size(48.dp).clip(CircleShape)
+        .selectable(chosen, role = Role.RadioButton, onClick = onChoose)
+        .semantics { contentDescription = name },
+    contentAlignment = Alignment.Center,
+) {
+    if (chosen) Box(Modifier.size(44.dp).border(2.dp, color, CircleShape))
+    Box(Modifier.size(32.dp).background(color, CircleShape))
+}
+
+@Composable
+private fun TabSettings(settings: Settings) {
+    val tabs by settings.tabs.collectAsStateWithLifecycle()
+    Heading("Tabs")
+    Subheading("Open the app on")
+    Chips {
+        Tab.entries.filter { it.canStart }.forEach { tab ->
+            FilterChip(
+                tab == tabs.start, { settings.setTabs(tabs.startingOn(tab)) }, { Text(tab.title) },
+            )
+        }
+    }
+    Subheading("Show")
+    Chips {
+        Tab.entries.forEach { tab ->
+            val isShown = tab in tabs.shown
+            FilterChip(
+                isShown, { settings.setTabs(tabs.showing(tab, !isShown)) }, { Text(tab.title) },
+                enabled = tab != tabs.start,
+            )
+        }
+    }
+    Explanation("The tab that the app opens on is always there")
 }
 
 @Composable
@@ -192,22 +276,40 @@ internal fun Choice(title: String, text: String, on: Boolean, onChange: (Boolean
     Switch(on, onCheckedChange = null)
 }
 
+/** Chips have room around them already, so that they are easy to hit. */
+@Composable
+private fun Chips(content: @Composable () -> Unit) =
+    FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) { content() }
+
+@Composable
+private fun Subheading(text: String) = Text(
+    text, Modifier.padding(top = 24.dp, bottom = 8.dp),
+    style = MaterialTheme.typography.titleMedium,
+)
+
+/** One choice out of a few, next to each other. */
 @OptIn(ExperimentalMaterial3Api::class)
+@Composable
+private fun <T> Segments(
+    options: List<T>,
+    chosen: T,
+    modifier: Modifier,
+    label: (T) -> String,
+    onChoose: (T) -> Unit,
+) = SingleChoiceSegmentedButtonRow(modifier.fillMaxWidth()) {
+    options.forEachIndexed { index, option ->
+        SegmentedButton(
+            selected = option == chosen,
+            onClick = { onChoose(option) },
+            shape = SegmentedButtonDefaults.itemShape(index, options.size),
+            icon = {},
+        ) { Text(label(option), maxLines = 1) }
+    }
+}
+
 @Composable
 private fun QualityChoice(title: String, setting: Settings.Height) {
     val chosen by setting.flow.collectAsStateWithLifecycle()
-    Text(
-        title, Modifier.padding(top = 24.dp, bottom = 8.dp),
-        style = MaterialTheme.typography.titleMedium,
-    )
-    SingleChoiceSegmentedButtonRow(Modifier.fillMaxWidth()) {
-        Settings.HEIGHTS.forEachIndexed { index, height ->
-            SegmentedButton(
-                selected = height == chosen,
-                onClick = { setting.value = height },
-                shape = SegmentedButtonDefaults.itemShape(index, Settings.HEIGHTS.size),
-                icon = {},
-            ) { Text("${height}p") }
-        }
-    }
+    Subheading(title)
+    Segments(Settings.HEIGHTS, chosen, Modifier, { "${it}p" }) { setting.value = it }
 }

@@ -11,7 +11,6 @@ import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
-import androidx.compose.foundation.lazy.grid.GridCells
 import androidx.compose.foundation.lazy.grid.LazyVerticalGrid
 import androidx.compose.foundation.lazy.grid.itemsIndexed
 import androidx.compose.foundation.lazy.grid.rememberLazyGridState
@@ -104,7 +103,7 @@ internal fun NestScreen(
             TextButton({ editing = !editing }) { Text(if (editing) "Done" else "Edit") }
         }
         LazyVerticalGrid(
-            GridCells.Adaptive(108.dp), Modifier.fillMaxSize(), grid,
+            channelColumns(), Modifier.fillMaxSize(), grid,
             contentPadding = PaddingValues(horizontal = 8.dp, vertical = 8.dp),
         ) {
             itemsIndexed(list, key = { _, it -> it.id }) { index, channel ->
@@ -155,7 +154,7 @@ private fun AddTile(onClick: () -> Unit, modifier: Modifier) = Column(
     horizontalAlignment = Alignment.CenterHorizontally,
 ) {
     Box(
-        Modifier.size(80.dp).clip(CircleShape)
+        Modifier.size(LocalLook.current.channelSize.picture).clip(CircleShape)
             .background(MaterialTheme.colorScheme.surfaceContainerHigh),
         contentAlignment = Alignment.Center,
     ) { Icon(painterResource(R.drawable.ic_add), null, Modifier.size(32.dp)) }

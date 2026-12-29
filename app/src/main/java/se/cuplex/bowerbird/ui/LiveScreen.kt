@@ -5,7 +5,6 @@ import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.padding
-import androidx.compose.foundation.lazy.grid.GridCells
 import androidx.compose.foundation.lazy.grid.GridItemSpan
 import androidx.compose.foundation.lazy.grid.LazyGridScope
 import androidx.compose.foundation.lazy.grid.LazyVerticalGrid
@@ -38,6 +37,7 @@ import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
+import se.cuplex.bowerbird.LargeVideos
 import se.cuplex.bowerbird.data.Library
 import se.cuplex.bowerbird.model.Video
 import se.cuplex.bowerbird.source.Paged
@@ -157,6 +157,7 @@ internal fun LiveScreen(
             .filter { it.id !in shown && it.channelId !in blocked }
     }
     val grid = rememberLazyGridState()
+    val large = LocalLook.current.largeVideos != LargeVideos.NOWHERE
     LoadMore(grid) { model.loadMore(sources) }
     PullToRefreshBox(
         state.loading && popular.isEmpty(), { model.refresh(sources) },
@@ -171,7 +172,7 @@ internal fun LiveScreen(
             return@PullToRefreshBox
         }
         LazyVerticalGrid(
-            GridCells.Adaptive(340.dp), Modifier.fillMaxSize(), grid,
+            videoColumns(large), Modifier.fillMaxSize(), grid,
             contentPadding = PaddingValues(bottom = 16.dp),
         ) {
             if (sources.size > 1) {
@@ -189,11 +190,11 @@ internal fun LiveScreen(
             }
             if (mine.isNotEmpty()) {
                 wide("mine") { SectionTitle("From your channels") }
-                streams(mine, actions)
+                streams(mine, large, actions)
             }
             if (popular.isNotEmpty()) {
                 wide("popular") { SectionTitle("Popular right now") }
-                streams(popular, actions)
+                streams(popular, large, actions)
             }
             loadingMore(state.loading && popular.isNotEmpty())
         }
@@ -203,10 +204,11 @@ internal fun LiveScreen(
 private fun LazyGridScope.wide(key: String, content: @Composable () -> Unit) =
     item(key, span = { GridItemSpan(maxLineSpan) }) { content() }
 
-private fun LazyGridScope.streams(videos: List<Video>, actions: VideoActions) =
+private fun LazyGridScope.streams(videos: List<Video>, large: Boolean, actions: VideoActions) =
     items(videos, key = { it.id }) { video ->
-        VideoCard(
-            video, onClick = { actions.play(video) }, onMenu = { actions.menu(MenuTarget(video)) },
+        VideoItem(
+            video, large, onClick = { actions.play(video) },
+            onMenu = { actions.menu(MenuTarget(video)) },
         )
     }
 

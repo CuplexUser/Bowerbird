@@ -62,6 +62,7 @@ import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.launch
 import se.cuplex.bowerbird.BowerbirdApp
 import se.cuplex.bowerbird.R
+import se.cuplex.bowerbird.Tab
 import se.cuplex.bowerbird.data.SearchKind
 import se.cuplex.bowerbird.download.exportName
 import se.cuplex.bowerbird.model.Channel
@@ -70,14 +71,6 @@ import se.cuplex.bowerbird.model.Video
 import se.cuplex.bowerbird.model.sourceOf
 import se.cuplex.bowerbird.source.VideoSource
 import java.time.Duration
-
-private enum class Tab(val title: String, val icon: Int) {
-    HOME("Home", R.drawable.ic_home),
-    NEST("Nest", R.drawable.ic_nest),
-    SUBSCRIPTIONS("Subscriptions", R.drawable.ic_subscriptions),
-    LIBRARY("Library", R.drawable.ic_library),
-    SEARCH("Search", R.drawable.ic_search),
-}
 
 /** What the user swipes between on the Home tab. */
 private enum class HomePage(val title: String) {
@@ -113,7 +106,9 @@ internal fun BowerbirdScreen(
     val snackbar = remember { SnackbarHostState() }
     val saved = rememberSaveableStateHolder()
 
-    var tab by rememberSaveable { mutableStateOf(Tab.HOME) }
+    val tabs by app.settings.tabs.collectAsStateWithLifecycle()
+    var tab by rememberSaveable { mutableStateOf(tabs.start) }
+    LaunchedEffect(tabs) { if (tab !in tabs.shown) tab = tabs.start }
     val home = rememberPagerState { HomePage.entries.size }
     // Pages opened on top of the tabs: one of the names above, or a channel ID and name.
     var pages by rememberSaveable { mutableStateOf(listOf<String>()) }
@@ -303,10 +298,11 @@ internal fun BowerbirdScreen(
         nest = nest,
     )
 
-    BackHandler(pages.isNotEmpty() || tab != Tab.HOME || home.currentPage != 0) {
+    val onFirstPage = tab == tabs.start && (tab != Tab.HOME || home.currentPage == 0)
+    BackHandler(pages.isNotEmpty() || !onFirstPage) {
         when {
             pages.isNotEmpty() -> pages = pages.dropLast(1)
-            tab != Tab.HOME -> tab = Tab.HOME
+            tab != tabs.start -> tab = tabs.start
             else -> scope.launch { home.animateScrollToPage(0) }
         }
     }
@@ -324,7 +320,7 @@ internal fun BowerbirdScreen(
             Row {
                 if (wide) {
                     NavigationRail(containerColor = MaterialTheme.colorScheme.surfaceContainer) {
-                        Tab.entries.forEach {
+                        tabs.shown.forEach {
                             NavigationRailItem(
                                 it == tab, { select(it) },
                                 { Icon(painterResource(it.icon), null) },
@@ -365,7 +361,7 @@ internal fun BowerbirdScreen(
                             }
                             if (!wide) {
                                 NavigationBar {
-                                    Tab.entries.forEach {
+                                    tabs.shown.forEach {
                                         NavigationBarItem(
                                             it == tab, { select(it) },
                                             { Icon(painterResource(it.icon), null) },
@@ -490,6 +486,7 @@ internal fun BowerbirdScreen(
             val playing by rememberIsPlaying(controller)
             val listening by controller.listening.collectAsStateWithLifecycle()
             KeepScreenOn(playing && !listening)
+            val fillsScreen by app.settings.fillsScreen.collectAsStateWithLifecycle()
             val videoOnly = fullscreen || sideways || inPictureInPicture
             BackHandler { if (videoOnly) onFullscreen(false) else onPlayerExpanded(false) }
             DisposableEffect(videoOnly) {
@@ -505,6 +502,8 @@ internal fun BowerbirdScreen(
                 player = PlayerActions(
                     collapse = { onPlayerExpanded(false) },
                     setFullscreen = onFullscreen,
+                    fillsScreen = fillsScreen,
+                    setFillsScreen = app.settings::setFillsScreen,
                     setSubscribed = setSubscribed,
                     setLiked = { video, on ->
                         app.scope.launch { library.setLiked(video, on) }

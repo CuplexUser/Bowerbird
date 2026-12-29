@@ -10,6 +10,8 @@ import androidx.compose.material3.dynamicDarkColorScheme
 import androidx.compose.material3.dynamicLightColorScheme
 import androidx.compose.material3.lightColorScheme
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.CompositionLocalProvider
+import androidx.compose.runtime.staticCompositionLocalOf
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.lerp
 import androidx.compose.ui.platform.LocalContext
@@ -19,6 +21,7 @@ import androidx.compose.ui.text.font.Font
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontVariation
 import androidx.compose.ui.text.font.FontWeight
+import se.cuplex.bowerbird.Accent
 import se.cuplex.bowerbird.Look
 import se.cuplex.bowerbird.R
 import se.cuplex.bowerbird.Shade
@@ -110,6 +113,78 @@ private val Darker = darkColorScheme(
     surfaceContainerHighest = Color(0xFF2C2C2A),
 )
 
+/** One color from nearly black to nearly white. The numbers are how light it is, in percent. */
+private class Tones(
+    val t10: Color,
+    val t20: Color,
+    val t30: Color,
+    val t40: Color,
+    val t80: Color,
+    val t90: Color,
+    /** Paler, for the chosen tab and quiet buttons. */
+    val softLight: Color,
+    val softDark: Color,
+)
+
+/** Blue has none, because the schemes above are made for it. */
+private val AccentTones = mapOf(
+    Accent.TEAL to Tones(
+        Color(0xFF012020), Color(0xFF003737), Color(0xFF014F50),
+        Color(0xFF03696A), Color(0xFF4ADADA), Color(0xFF6CF7F6),
+        softLight = Color(0xFFBFEBEA), softDark = Color(0xFF204E4D),
+    ),
+    Accent.GREEN to Tones(
+        Color(0xFF002204), Color(0xFF01390A), Color(0xFF015312),
+        Color(0xFF036E1B), Color(0xFF7FDB83), Color(0xFF9BF89E),
+        softLight = Color(0xFFCFE9CF), softDark = Color(0xFF344D35),
+    ),
+    Accent.AMBER to Tones(
+        Color(0xFF2C1601), Color(0xFF492901), Color(0xFF693C00),
+        Color(0xFF8A5100), Color(0xFFFFB871), Color(0xFFFEDDBD),
+        softLight = Color(0xFFF9DEC5), softDark = Color(0xFF5A422A),
+    ),
+    Accent.ROSE to Tones(
+        Color(0xFF3F0118), Color(0xFF65012C), Color(0xFF8F0040),
+        Color(0xFFB51957), Color(0xFFFEB1C2), Color(0xFFFED9E0),
+        softLight = Color(0xFFFFD9E0), softDark = Color(0xFF603D45),
+    ),
+    Accent.VIOLET to Tones(
+        Color(0xFF2E004E), Color(0xFF4C017B), Color(0xFF671E9E),
+        Color(0xFF7F3CB9), Color(0xFFD9B9FE), Color(0xFFEBDCFE),
+        softLight = Color(0xFFEBDDFD), softDark = Color(0xFF4E415E),
+    ),
+)
+
+/** The background and the straw color stay, so that it's still a bowerbird. */
+private fun ColorScheme.with(accent: Accent, dark: Boolean): ColorScheme {
+    val tones = AccentTones[accent] ?: return this
+    return if (dark) {
+        copy(
+            primary = tones.t80, onPrimary = tones.t20,
+            primaryContainer = tones.t30, onPrimaryContainer = tones.t90,
+            secondary = tones.t80, onSecondary = tones.t20,
+            secondaryContainer = tones.softDark, onSecondaryContainer = tones.t90,
+        )
+    } else {
+        copy(
+            primary = tones.t40, onPrimary = Color.White,
+            primaryContainer = tones.t90, onPrimaryContainer = tones.t10,
+            secondary = tones.t40, onSecondary = Color.White,
+            secondaryContainer = tones.softLight, onSecondaryContainer = tones.t10,
+        )
+    }
+}
+
+/** What an accent looks like on its button in the settings. */
+@Composable
+internal fun Accent.sample(look: Look): Color {
+    val dark = look.isDark()
+    return base(dark, look.darker).with(this, dark).primary
+}
+
+private fun base(dark: Boolean, darker: Boolean) =
+    if (!dark) Light else if (darker) Darker else Dark
+
 /** Leaves a trace of the wallpaper's color in the background. */
 private fun ColorScheme.darker(): ColorScheme {
     fun Color.darker() = lerp(this, Color.Black, 0.5f)
@@ -145,7 +220,7 @@ private fun colorsFor(look: Look): ColorScheme {
             else -> dynamicDarkColorScheme(context)
         }
     }
-    return if (!dark) Light else if (look.darker) Darker else Dark
+    return base(dark, look.darker).with(look.accent, dark)
 }
 
 @OptIn(ExperimentalTextApi::class)
@@ -170,9 +245,11 @@ private val Type = Typography().run {
     )
 }
 
+/** For what the user can change besides the colors. */
+internal val LocalLook = staticCompositionLocalOf { Look() }
+
 @Composable
-fun BowerbirdTheme(look: Look = Look(), content: @Composable () -> Unit) = MaterialTheme(
-    colorScheme = colorsFor(look),
-    typography = Type,
-    content = content,
-)
+fun BowerbirdTheme(look: Look = Look(), content: @Composable () -> Unit) =
+    CompositionLocalProvider(LocalLook provides look) {
+        MaterialTheme(colorScheme = colorsFor(look), typography = Type, content = content)
+    }

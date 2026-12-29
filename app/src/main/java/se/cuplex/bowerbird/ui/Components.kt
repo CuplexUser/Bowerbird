@@ -17,6 +17,7 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.widthIn
+import androidx.compose.foundation.lazy.grid.GridCells
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.Button
@@ -144,6 +145,24 @@ private fun VideoFacts(video: Video, maxLines: Int = 2) {
         color = MaterialTheme.colorScheme.onSurfaceVariant,
         maxLines = maxLines, overflow = TextOverflow.Ellipsis,
     )
+}
+
+/** Columns for videos in one of the two forms. */
+internal fun videoColumns(large: Boolean) = GridCells.Adaptive(if (large) 340.dp else 380.dp)
+
+/** A video in a list where the user chooses the form. */
+@Composable
+internal fun VideoItem(
+    video: Video,
+    large: Boolean,
+    onClick: () -> Unit,
+    onMenu: () -> Unit,
+    progress: Float? = null,
+    reason: String? = null,
+) = if (large) {
+    VideoCard(video, onClick, onMenu, progress = progress, reason = reason)
+} else {
+    VideoRow(video, onClick, onMenu, progress = progress, note = reason)
 }
 
 /** The compact form, for lists that are scanned rather than browsed. */
