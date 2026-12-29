@@ -4,6 +4,10 @@ The section of a version is its release note. The app shows it before an update,
 all of them. Both take it as plain text, so use short lines and lists, without links or bold text.
 `.\run notes` shows how it will look.
 
+## 0.6.1
+
+- Remove the options for turning down videos from the Downloads page
+
 ## 0.6.0
 
 - Fill the screen: spread two fingers in fullscreen to remove the black bars, and pinch to see the whole

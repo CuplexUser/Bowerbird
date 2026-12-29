@@ -82,7 +82,7 @@ internal fun DownloadsScreen(
             VideoRow(
                 shown,
                 onClick = { actions.play(video) },
-                onMenu = { actions.menu(MenuTarget(video)) },
+                onMenu = { actions.menu(MenuTarget(video, canTurnDown = false)) },
                 modifier = Modifier.animateItem(),
                 progress = actions.progress(video),
                 note = when (download.state) {

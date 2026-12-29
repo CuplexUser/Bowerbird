@@ -45,6 +45,8 @@ internal class MenuTarget(
     val onRemoveFromHistory: (() -> Unit)? = null,
     /** Set where the video can be removed from a playlist. */
     val onRemoveFromPlaylist: (() -> Unit)? = null,
+    /** Whether to offer seeing less like this. Makes no sense for what the user downloaded. */
+    val canTurnDown: Boolean = true,
 )
 
 internal class MenuActions(
@@ -98,6 +100,7 @@ internal fun VideoMenu(target: MenuTarget, actions: MenuActions, onDismiss: () -
             target.onRemoveFromHistory?.let {
                 MenuItem(R.drawable.ic_delete, "Remove from history", run(it))
             }
+            if (!target.canTurnDown) return@Column
             MenuItem(
                 R.drawable.ic_close, "Not interested",
                 run { actions.react(video, Reaction.NOT_INTERESTED) },
