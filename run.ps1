@@ -8,13 +8,16 @@ $site = if ($env:BOWERBIRD_WEBSITE) { $env:BOWERBIRD_WEBSITE } else { "$(Split-P
 $address = 'https://bowerbird.cuplex.org'
 $apk = "$root\app\build\outputs\apk\release\app-release.apk"
 
+$changelog = "$root\CHANGELOG.md"
+
 $command = if ($args.Count) { "$($args[0])".ToLowerInvariant() } else { 'help' }
 $rest = @($args | Select-Object -Skip 1 | ForEach-Object { "$_" })
 # An option works with or without dashes: yes, -yes and --yes are the same.
-$options = @($rest | Where-Object { $_ -match '^-*(yes|r8|release|live|prod)$' } |
+$known = '^-*(yes|r8|release|live|prod|edit)$'
+$options = @($rest | Where-Object { $_ -match $known } |
     ForEach-Object { ($_ -replace '^-+', '').ToLowerInvariant() })
-# Everything else is text, such as a version number or what is new.
-$texts = @($rest | Where-Object { $_ -notmatch '^-*(yes|r8|release|live|prod)$' })
+# Everything else is text, such as a version number.
+$texts = @($rest | Where-Object { $_ -notmatch $known })
 
 function Show-Help {
     $v = Read-Version
@@ -34,8 +37,10 @@ function Show-Help {
         'A new version'     = @(
             @('version', 'Show the version, and what the website offers'),
             @('version 0.3.0', 'Set the next version. The version code goes up by one'),
+            @('notes', 'Review the release note, as the app will show it'),
+            @('notes --edit', 'Write it, in CHANGELOG.md'),
             @('build', 'Build the signed release'),
-            @('publish "What is new"', 'Test, build, put it on the website and check the download'))
+            @('publish', 'Test, build, put it on the website and check the download'))
         'Website'           = @(
             @('site', 'Deploy the website to a preview address, without a download'),
             @('site --prod', 'Publish the website with the app it already has'))
@@ -88,6 +93,60 @@ function Read-Properties([string]$path) {
 function Read-Version {
     $p = Read-Properties "$root\version.properties"
     @{ name = $p.versionName; code = [int]$p.versionCode }
+}
+
+# The lines in CHANGELOG.md between the heading of this version and the next one. Null without a heading.
+function Read-Section([string]$name) {
+    if (-not (Test-Path $changelog)) { return $null }
+    $pattern = '(?ms)^## ' + [regex]::Escape($name) + '[ \t]*$(.*?)(?=^## |\z)'
+    $found = [regex]::Match([IO.File]::ReadAllText($changelog).Replace("`r", ''), $pattern)
+    if ($found.Success) { $found.Groups[1].Value.Trim() } else { $null }
+}
+
+# The app shows plain text, so a list gets real bullets, and lines that were only broken to keep the file
+# readable become one again.
+function Read-Notes([string]$name) {
+    $lines = New-Object Collections.Generic.List[string]
+    $joins = $false
+    foreach ($line in "$(Read-Section $name)" -split "`n") {
+        $text = $line.Trim()
+        if ($text -match '^[-*] +(.*)$') {
+            $lines.Add([char]0x2022 + ' ' + $Matches[1])
+        } elseif ($joins -and $text) {
+            $lines[$lines.Count - 1] += " $text"
+        } else {
+            $lines.Add($text)
+        }
+        $joins = [bool]$text
+    }
+    ($lines -join "`n").Trim()
+}
+
+function Assert-Notes([string]$name) {
+    $notes = Read-Notes $name
+    if (-not $notes) { Stop-Run "CHANGELOG.md does not say what is new in $name. Write it with .\run notes --edit" }
+    $notes
+}
+
+function Show-Notes([string]$name, [string]$notes) {
+    Write-Host "What is new in $name" -ForegroundColor Cyan
+    # Not every console can show the bullets.
+    foreach ($line in $notes -split "`n") { Write-Host "  $($line.Replace([char]0x2022, [char]'-'))" }
+    Write-Host ''
+}
+
+# Adds an empty section above those of the earlier versions.
+function Add-Section([string]$name) {
+    if ($null -ne (Read-Section $name)) { return }
+    $text = if (Test-Path $changelog) { [IO.File]::ReadAllText($changelog) } else { "# What is new`n" }
+    $end = if ($text.Contains("`r`n")) { "`r`n" } else { "`n" }
+    $first = [regex]::Match($text, '(?m)^## ')
+    $text = if ($first.Success) {
+        $text.Insert($first.Index, "## $name$end$end")
+    } else {
+        $text.TrimEnd() + "$end$end## $name$end"
+    }
+    [IO.File]::WriteAllText($changelog, $text)
 }
 
 function Read-Site {
@@ -226,10 +285,33 @@ function Invoke-Version {
         $text = $text -replace '(?m)^versionName=.*?(\r?)$', "versionName=$name`$1"
         [IO.File]::WriteAllText($path, $text)
         $v = Read-Version
+        Add-Section $v.name
+        Write-Host 'Say what is new with .\run notes --edit'
     }
     Write-Host "This folder: $($v.name) ($($v.code))"
     try { $live = Read-Site } catch { Stop-Run "The website does not answer: $($_.Exception.Message)" }
     Write-Host "The website: $($live.versionName) ($($live.versionCode))"
+}
+
+function Invoke-Notes {
+    Assert-Arguments @('edit') 1
+    $name = if ($texts.Count) { $texts[0] } else { (Read-Version).name }
+    if ($options -notcontains 'edit') {
+        Show-Notes $name (Assert-Notes $name)
+        return
+    }
+    # A mistyped number would add a section that nothing ever uses.
+    if ($name -ne (Read-Version).name -and $null -eq (Read-Section $name)) {
+        Stop-Run "CHANGELOG.md has no version $name."
+    }
+    Add-Section $name
+    $line = (Select-String -Path $changelog -Pattern "^## $([regex]::Escape($name))\s*$")[0].LineNumber
+    if (Get-Command code -ErrorAction SilentlyContinue) {
+        code --goto "${changelog}:$($line + 2)"
+    } else {
+        Start-Process notepad.exe "`"$changelog`""
+    }
+    Write-Host "Write it under ## $name and save. Then .\run notes shows how it will look."
 }
 
 function Invoke-Build {
@@ -238,8 +320,8 @@ function Invoke-Build {
 }
 
 function Invoke-Publish {
-    Assert-Arguments @('yes') 1
-    if (-not $texts.Count) { Stop-Run 'Say what is new, for example: .\run publish "Sort your channels"' }
+    if ($texts.Count) { Stop-Run 'The release note comes from CHANGELOG.md now. Write it with .\run notes --edit' }
+    Assert-Arguments @('yes')
     if (-not (Test-Path "$site\deploy.mjs")) { Stop-Run "The website is not at $site. Set BOWERBIRD_WEBSITE to its folder." }
     Assert-Keys
     $v = Read-Version
@@ -247,6 +329,7 @@ function Invoke-Publish {
     if ($v.code -le $live.versionCode) {
         Stop-Run "The website already has $($live.versionName) ($($live.versionCode)). Set a new version first, such as .\run version 0.3.0"
     }
+    $notes = Assert-Notes $v.name
     # The license asks for the source of exactly this version, so it has to be on GitHub.
     if (git -C $root status --porcelain) { Stop-Run 'There are changes that are not committed. Commit and push them first.' }
     git -C $root fetch --quiet
@@ -254,13 +337,14 @@ function Invoke-Publish {
     if (git -C $root log '@{upstream}..HEAD' --oneline) { Stop-Run 'There are commits that are not pushed. Push them first.' }
     Assert-Ok 'Comparing with GitHub'
 
+    Show-Notes $v.name $notes
     Confirm-Run "This tests, builds and publishes Bowerbird $($v.name) ($($v.code)) at $address. The website has $($live.versionName)."
     Invoke-Gradle @(':core:recommend:test', 'testDebugUnitTest')
     Push-Location $site
     try { node --test } finally { Pop-Location }
     Assert-Ok "The website's test run"
     Build-Release
-    & "$site\release.ps1" -App $root -Notes $texts[0]
+    & "$site\release.ps1" -App $root -Notes $notes
     node "$site\deploy.mjs" --prod
     Assert-Ok 'The deployment'
     Test-Site
@@ -312,6 +396,7 @@ switch ($command) {
     'install' { Invoke-Install }
     'log' { Invoke-Log }
     'version' { Invoke-Version }
+    'notes' { Invoke-Notes }
     'build' { Invoke-Build }
     'publish' { Invoke-Publish }
     'site' { Invoke-Site }

@@ -187,18 +187,27 @@ secret. Git ignores that file. Everything else works without it.
 2. Once, copy `update-key.properties.example` to `update-key.properties` and enter a long random
    text. The website asks people for a password before a download, and the app shows this key
    instead. Git ignores that file too.
-3. Set the version, then commit and push. `versionCode` in
-   [version.properties](version.properties) goes up by itself.
+3. Set the version. `versionCode` in [version.properties](version.properties) goes up by itself.
 
    ```powershell
    .\run version 0.3.0
    ```
 
-4. Test, build, publish on the website, and check the download:
+4. Say what is new in [CHANGELOG.md](CHANGELOG.md), and review it the way the app will show it. Then
+   commit and push.
 
    ```powershell
-   .\run publish "What is new"
+   .\run notes --edit
+   .\run notes
    ```
+
+5. Test, build, publish on the website, and check the download:
+
+   ```powershell
+   .\run publish
+   ```
+
+   It shows the release note once more, and asks before it starts.
 
    This expects the website's folder next to this one, or in `BOWERBIRD_WEBSITE`. It refuses to
    publish what isn't on GitHub yet, because the license asks for the matching source. Only
