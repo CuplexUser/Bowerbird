@@ -1,5 +1,6 @@
 package se.cuplex.bowerbird.ui
 
+import android.text.format.DateFormat
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
@@ -19,6 +20,8 @@ import androidx.compose.foundation.lazy.grid.rememberLazyGridState
 import androidx.compose.material3.Button
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.FilledTonalButton
+import androidx.compose.material3.Icon
+import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
@@ -29,17 +32,21 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.snapshotFlow
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.collectLatest
 import se.cuplex.bowerbird.LargeVideos
+import se.cuplex.bowerbird.R
 import se.cuplex.bowerbird.data.ChannelOrder
 import se.cuplex.bowerbird.data.Subscription
 import se.cuplex.bowerbird.model.Channel
 import se.cuplex.bowerbird.model.Reaction
 import se.cuplex.bowerbird.model.Video
+import se.cuplex.bowerbird.source.Upcoming
 
 /** What every list of videos needs from the rest of the app. */
 internal class VideoActions(
@@ -265,6 +272,24 @@ internal fun HistoryScreen(
     }
 }
 
+/** There is nothing to play yet, so all it offers is not to forget it. */
+@Composable
+private fun UpcomingRow(upcoming: Upcoming, onRemind: () -> Unit) = VideoRow(
+    upcoming.video, onClick = {}, onMenu = {},
+    note = listOfNotNull(
+        formatStart(upcoming.startsAt, DateFormat.is24HourFormat(LocalContext.current)),
+        upcoming.waiting?.let { "${formatCount(it)} waiting" },
+    ).joinToString(", "),
+    handle = {
+        IconButton(onRemind) {
+            Icon(
+                painterResource(R.drawable.ic_calendar), "Add to the calendar",
+                tint = MaterialTheme.colorScheme.onSurfaceVariant,
+            )
+        }
+    },
+)
+
 @Composable
 internal fun ChannelScreen(
     model: ChannelViewModel,
@@ -272,6 +297,8 @@ internal fun ChannelScreen(
     onSubscribed: (Channel, Boolean) -> Unit,
     nest: NestActions,
     actions: VideoActions,
+    /** Puts a planned stream in the calendar. */
+    onRemind: (Upcoming) -> Unit,
     padding: PaddingValues,
 ) {
     val state by model.state.collectAsStateWithLifecycle()
@@ -305,6 +332,13 @@ internal fun ChannelScreen(
                     }
                     Spacer(Modifier.height(8.dp))
                 }
+            }
+            if (state.upcoming.isNotEmpty()) {
+                item("upcoming", { GridItemSpan(maxLineSpan) }) { SectionTitle("Upcoming") }
+                items(state.upcoming, key = { "upcoming ${it.video.id}" }) {
+                    UpcomingRow(it) { onRemind(it) }
+                }
+                item("videos", { GridItemSpan(maxLineSpan) }) { SectionTitle("Videos") }
             }
             videoItems(state.videos, large, actions)
             loadingMore(state.loading)

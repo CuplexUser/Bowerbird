@@ -22,6 +22,7 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.delay
+import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
@@ -77,6 +78,11 @@ class PlayerController(
 
     private val _listening = MutableStateFlow(false)
     val listening: StateFlow<Boolean> = _listening.asStateFlow()
+
+    private val _quality = MutableStateFlow<Int?>(null)
+
+    /** The picture size chosen for this video and the rest of its queue. Null for the settings. */
+    val quality: StateFlow<Int?> = _quality.asStateFlow()
 
     private var visible = false
     private var height = Int.MAX_VALUE
@@ -160,6 +166,7 @@ class PlayerController(
             player.play()
             return
         }
+        _quality.value = null
         change(video, keepSession = false)
     }
 
@@ -184,6 +191,7 @@ class PlayerController(
         report()
         loading?.cancel()
         _queue.value = null
+        _quality.value = null
         _state.value = null
         player.stop()
         player.clearMediaItems()
@@ -201,6 +209,22 @@ class PlayerController(
     fun setListening(on: Boolean) {
         _listening.value = on
         choosePicture()
+    }
+
+    /** Goes on at the same place with another picture size. */
+    fun setQuality(quality: Int) {
+        val current = _state.value ?: return
+        val opened = current.opened ?: return
+        _quality.value = quality
+        if (opened.media is HlsMediaSource) {
+            height = quality
+            choosePicture()
+        } else {
+            load(
+                current.video, player.currentPosition, keepSession = true,
+                play = player.playWhenReady,
+            )
+        }
     }
 
     /** Without anyone watching, the picture isn't loaded or decoded, which saves data and battery. */
@@ -233,7 +257,12 @@ class PlayerController(
      * With [keepSession], the old video stays until the new one is there. Without any video, the
      * notification would go away, and Android doesn't let it come back from the background.
      */
-    private fun load(video: Video, startMs: Long?, keepSession: Boolean = false) {
+    private fun load(
+        video: Video,
+        startMs: Long?,
+        keepSession: Boolean = false,
+        play: Boolean = true,
+    ) {
         loading?.cancel()
         if (keepSession) {
             player.pause()
@@ -244,7 +273,7 @@ class PlayerController(
         _state.value = NowPlaying(video)
         watchedMsAtLoad = watchedMs
         val source = sources.getValue(sourceOf(video.id))
-        val maxHeight = maxHeight(isOnMobileData())
+        val maxHeight = _quality.value ?: maxHeight(isOnMobileData())
         height = maxHeight
         loading = scope.launch {
             var failure: Exception? = null
@@ -257,6 +286,8 @@ class PlayerController(
                 } catch (e: CancellationException) {
                     throw e
                 } catch (e: Exception) {
+                    // Interrupted for another video, whose attempts are being counted now.
+                    ensureActive()
                     Log.w(TAG, "attempt $attempt failed for ${video.id}", e)
                     failure = e
                     attempt++
@@ -281,7 +312,7 @@ class PlayerController(
                     player.setMediaSource(opened.media, start)
                 }
                 player.prepare()
-                player.play()
+                player.playWhenReady = play
                 failedInARow = 0
                 connectService()
                 if (isFile && isOnline()) addRelated(source, opened)

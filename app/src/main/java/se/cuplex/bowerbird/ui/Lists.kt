@@ -1,5 +1,6 @@
 package se.cuplex.bowerbird.ui
 
+import android.util.Log
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
@@ -32,6 +33,7 @@ import se.cuplex.bowerbird.model.Video
 import se.cuplex.bowerbird.rumble.RumbleCheckException
 import se.cuplex.bowerbird.source.Paged
 import se.cuplex.bowerbird.source.SearchResult
+import se.cuplex.bowerbird.source.Upcoming
 import se.cuplex.bowerbird.source.VideoSource
 
 @Composable
@@ -69,6 +71,7 @@ internal fun errorText(error: Exception): String = when (error) {
 internal data class ChannelState(
     val channel: Channel? = null,
     val videos: List<Video> = emptyList(),
+    val upcoming: List<Upcoming> = emptyList(),
     val loading: Boolean = false,
     val error: String? = null,
 )
@@ -94,6 +97,19 @@ internal class ChannelViewModel(
         _state.update { it.copy(channel = page.channel) }
         library.channelOpened(page.channel, remember())
         add(page.uploads)
+        viewModelScope.launch { loadUpcoming() }
+    }
+
+    private suspend fun loadUpcoming() {
+        val planned = try {
+            source.upcoming(id)
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: Exception) {
+            Log.w("Bowerbird", "no upcoming streams for $id", e)
+            return // The page is complete enough without.
+        }
+        _state.update { it.copy(upcoming = planned) }
     }
 
     fun loadMore() {

@@ -466,8 +466,17 @@ internal abstract class LibraryDao {
     @Query("SELECT EXISTS (SELECT 1 FROM downloads WHERE videoId = :videoId)")
     abstract fun isDownload(videoId: String): Flow<Boolean>
 
+    /** Returns false for a video that is already saved or waiting, and leaves it as it is. */
+    @Transaction
+    open suspend fun queueDownload(download: DownloadRow): Boolean {
+        val known = download(download.videoId)?.download
+        if (known != null && known.state != DownloadState.FAILED) return false
+        saveDownload(download)
+        return true
+    }
+
     @Upsert
-    abstract suspend fun saveDownload(download: DownloadRow)
+    protected abstract suspend fun saveDownload(download: DownloadRow)
 
     /** Changes nothing if the user has removed it in the meantime. */
     @Query(

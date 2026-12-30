@@ -59,8 +59,7 @@ class Downloads(private val app: BowerbirdApp) {
     /** Also starts one again that failed. */
     fun add(video: Video) {
         app.scope.launch {
-            app.library.addDownload(video)
-            enqueue(ExistingWorkPolicy.APPEND_OR_REPLACE)
+            if (app.library.addDownload(video)) enqueue(ExistingWorkPolicy.APPEND_OR_REPLACE)
         }
     }
 

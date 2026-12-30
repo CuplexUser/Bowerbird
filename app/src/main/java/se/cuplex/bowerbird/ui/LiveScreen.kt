@@ -213,7 +213,7 @@ private fun LazyGridScope.streams(videos: List<Video>, large: Boolean, actions: 
     }
 
 @Composable
-private fun SectionTitle(text: String) = Text(
+internal fun SectionTitle(text: String) = Text(
     text, Modifier.padding(horizontal = 20.dp).padding(top = 12.dp, bottom = 12.dp),
     style = MaterialTheme.typography.titleLarge,
 )

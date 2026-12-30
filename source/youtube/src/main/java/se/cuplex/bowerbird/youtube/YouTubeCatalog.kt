@@ -4,6 +4,9 @@ import com.grack.nanojson.JsonObject
 import com.grack.nanojson.JsonWriter
 import okhttp3.Request
 import org.schabi.newpipe.extractor.InfoItem
+import org.schabi.newpipe.extractor.localization.ContentCountry
+import org.schabi.newpipe.extractor.localization.Localization
+import org.schabi.newpipe.extractor.utils.Utils
 import org.schabi.newpipe.extractor.Page
 import org.schabi.newpipe.extractor.ServiceList
 import org.schabi.newpipe.extractor.channel.ChannelInfo
@@ -22,11 +25,15 @@ import se.cuplex.bowerbird.source.ChannelPage
 import se.cuplex.bowerbird.source.Comment
 import se.cuplex.bowerbird.source.Paged
 import se.cuplex.bowerbird.source.SearchResult
+import se.cuplex.bowerbird.source.Upcoming
 import org.schabi.newpipe.extractor.MultiInfoItemsCollector
 import org.schabi.newpipe.extractor.services.youtube.YoutubeParsingHelper
 import org.schabi.newpipe.extractor.services.youtube.extractors.YoutubeLockupStreamInfoItemExtractor
 import org.schabi.newpipe.extractor.services.youtube.extractors.YoutubeStreamInfoItemExtractor
+import java.time.LocalDateTime
 import java.time.OffsetDateTime
+import java.time.ZoneOffset
+import java.time.format.DateTimeFormatter
 import javax.xml.parsers.DocumentBuilderFactory
 
 /** Search, channels and upload lists. Blocks, and uses no Android code so it can run in tests. */
@@ -84,6 +91,53 @@ internal class YouTubeCatalog {
                 thumbnailUrl = thumbnail(videoId),
             )
         }
+    }
+
+    /** Streams that haven't started are the first ones on the Live page of a channel. */
+    fun upcoming(id: String): List<Upcoming> {
+        // The start is only there as text. This asks for it in UTC and as day/month/year.
+        val language = Localization("en", "GB")
+        val body = YoutubeParsingHelper.prepareDesktopJsonBuilder(language, ContentCountry("GB"))
+            .value("browseId", id).value("params", LIVE_PAGE).done()
+        val answer = YoutubeParsingHelper.getJsonPostResponse(
+            "browse", JsonWriter.string(body).toByteArray(), language,
+        )
+        return upcoming(id, answer)
+    }
+
+    internal fun upcoming(id: String, answer: JsonObject): List<Upcoming> {
+        val name = answer.getObject("metadata").getObject("channelMetadataRenderer")
+            .getString("title").orEmpty()
+        val tabs = answer.getObject("contents").getObject("twoColumnBrowseResultsRenderer")
+            .getArray("tabs").filterIsInstance<JsonObject>().map { it.getObject("tabRenderer") }
+        // A channel without streams has no such page, and YouTube answers with another one.
+        val items = tabs.firstOrNull { it.getBoolean("selected") }
+            ?.getObject("content")?.getObject("richGridRenderer")?.getArray("contents").orEmpty()
+        return items.filterIsInstance<JsonObject>().mapNotNull { item ->
+            val lockup = item.getObject("richItemRenderer").getObject("content")
+                .getObject("lockupViewModel")
+            val videoId = lockup.getString("contentId") ?: return@mapNotNull null
+            val details = lockup.getObject("metadata").getObject("lockupMetadataViewModel")
+            val facts = details.getObject("metadata").getObject("contentMetadataViewModel")
+                .getArray("metadataRows").filterIsInstance<JsonObject>()
+                .flatMap { it.getArray("metadataParts").filterIsInstance<JsonObject>() }
+                .mapNotNull { it.getObject("text").getString("content") }
+            val start = facts.firstNotNullOfOrNull { SCHEDULED.find(it) }
+                ?: return@mapNotNull null
+            Upcoming(
+                Video(
+                    id = "yt:$videoId",
+                    channelId = "yt:$id",
+                    channelName = name,
+                    title = details.getObject("title").getString("content").orEmpty(),
+                    publishedAt = null,
+                    thumbnailUrl = thumbnail(videoId),
+                ),
+                LocalDateTime.parse(start.groupValues[1], START).toInstant(ZoneOffset.UTC),
+                facts.firstNotNullOfOrNull { WAITING.find(it) }
+                    ?.let { Utils.mixedNumberWordToLong(it.groupValues[1].replace(",", "")) },
+            )
+        }.sortedBy { it.startsAt }
     }
 
     /** The list next to a video, without loading the video itself. */
@@ -213,6 +267,12 @@ internal class YouTubeCatalog {
 
     companion object {
         const val BASE = "https://www.youtube.com"
+
+        /** Asks for the Live page of a channel. */
+        private const val LIVE_PAGE = "EgdzdHJlYW1z8gYECgJ6AA%3D%3D"
+        private val SCHEDULED = Regex("^Scheduled for (\\d{1,2}/\\d{1,2}/\\d{4}, \\d{1,2}:\\d{2})$")
+        private val START = DateTimeFormatter.ofPattern("d/M/uuuu, H:mm")
+        private val WAITING = Regex("^([\\d.,]+[KM]?) waiting$")
         private val CHANNEL = Regex("channel/(UC[\\w-]{22})")
         private val VIDEO = Regex(
             "(?:youtube\\.com/(?:watch\\?(?:[^#]*&)?v=|live/|shorts/|embed/)|youtu\\.be/)" +

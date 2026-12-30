@@ -64,6 +64,11 @@ The settings have a limit for Wi-Fi and one for mobile data, both 1080p at first
 to `open`, for sources that pick one size, and set in the player, for streams that contain several. If
 every size is over the limit, the smallest is used.
 
+The player has a button for another size. It counts for that video and the rest of its queue, and then
+the settings apply again. A stream that contains several sizes just switches. For the others, the video
+is opened again at the same position. Sizes are named like on the sites, so 1920x800 and an upright
+1080x1920 both count as 1080p.
+
 ## Only the sound
 
 When nobody can see the picture, because the app is in the background, the screen is off or **Listen**
@@ -95,6 +100,10 @@ The player pauses when headphones are unplugged, and when another app takes over
 Playing from a playlist creates a queue. At the end of a video, the next one starts. A video that can't
 be played is skipped, in the direction you were going, but after two in a row the player stops and
 shows the error. Something else is wrong then, and going on would only lose your place.
+
+Opening the next video can take several seconds, mostly because YouTube asks the app to wait. The
+previous video stays in the player until then, so the page covers its play button and shows that it is
+loading.
 
 ## Downloads
 

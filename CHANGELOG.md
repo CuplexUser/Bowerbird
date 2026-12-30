@@ -4,6 +4,14 @@ The section of a version is its release note. The app shows it before an update,
 all of them. Both take it as plain text, so use short lines and lists, without links or bold text.
 `.\run notes` shows how it will look.
 
+## 0.7.0
+
+- Next and previous buttons in fullscreen, when you play a playlist
+- Choose the quality in the player, for the video or the playlist that you are watching
+- Live streams that a YouTube channel has planned, on its page, with a button for your calendar
+- Between two videos of a playlist, the player shows that the next one is loading
+- Tapping Download twice no longer downloads a video again
+
 ## 0.6.1
 
 - Remove the options for turning down videos from the Downloads page

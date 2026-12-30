@@ -19,9 +19,11 @@ import org.schabi.newpipe.extractor.stream.DeliveryMethod
 import org.schabi.newpipe.extractor.stream.Stream
 import org.schabi.newpipe.extractor.stream.StreamInfo
 import org.schabi.newpipe.extractor.stream.StreamType
+import org.schabi.newpipe.extractor.stream.VideoStream
 import se.cuplex.bowerbird.model.Channel
 import se.cuplex.bowerbird.model.Video
 import se.cuplex.bowerbird.source.OpenedVideo
+import se.cuplex.bowerbird.source.qualityOf
 import se.cuplex.bowerbird.youtube.playback.LocalDomPoTokenProvider
 import se.cuplex.bowerbird.youtube.playback.SabrDashMediaSource
 import se.cuplex.bowerbird.youtube.playback.SabrSessionHelper
@@ -87,6 +89,12 @@ internal class YouTubePlayback(context: Context, private val catalog: YouTubeCat
             video, channel, info.description?.content.orEmpty(),
             info.relatedItems.orEmpty().mapNotNull { catalog.video(it) }, media, label,
             info.likeCount.takeIf { it >= 0 },
+            qualities = if (media is HlsMediaSource) {
+                emptyList()
+            } else {
+                info.videoOnlyStreams.filter { it.height > 0 }.map { it.lines }.distinct()
+                    .sortedDescending()
+            },
         )
     }
 
@@ -104,7 +112,7 @@ internal class YouTubePlayback(context: Context, private val catalog: YouTubeCat
             return HlsMediaSource.Factory(DefaultHttpDataSource.Factory())
                 .createMediaSource(item.setUri(info.hlsUrl).build()) to "HLS"
         }
-        val best = info.videoOnlyStreams.filter { it.height in 1..maxHeight }
+        val best = info.videoOnlyStreams.filter { it.height > 0 && it.lines <= maxHeight }
             .suitable(forFile) { it.codec.orEmpty().startsWith("avc1") }
             .maxWithOrNull(compareBy({ it.height }, { it.fps }, { it.bitrate }))
         if (best != null && best.deliveryMethod == DeliveryMethod.SABR) {
@@ -112,7 +120,7 @@ internal class YouTubePlayback(context: Context, private val catalog: YouTubeCat
             val spec = SabrSessionHelper.createSourceSpec(info.id, best.itag, sabr, forFile)
             return SabrDashMediaSource(
                 appContext, item.setUri("sabr://${info.id}").build(), spec, 0,
-            ) to "SABR ${best.height}p"
+            ) to "SABR ${best.lines}p"
         }
         val audio = info.audioStreams.suitable(forFile) { it.codec.orEmpty().startsWith("mp4a") }
             .maxWithOrNull(
@@ -123,12 +131,14 @@ internal class YouTubePlayback(context: Context, private val catalog: YouTubeCat
             return MergingMediaSource(
                 progressive(best, item.setUri(best.content).build()),
                 progressive(audio, MediaItem.fromUri(audio.content)),
-            ) to "Direct ${best.height}p"
+            ) to "Direct ${best.lines}p"
         }
         val muxed = info.videoStreams.maxByOrNull { it.height }
             ?: error("YouTube returned no playable streams")
         return progressive(muxed, item.setUri(muxed.content).build()) to "Direct ${muxed.height}p"
     }
+
+    private val VideoStream.lines: Int get() = qualityOf(width, height)
 
     /** Most videos have only one language, and then the track has no name. */
     private val AudioStream.isOriginal: Boolean

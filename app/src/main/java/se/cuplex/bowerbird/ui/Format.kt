@@ -7,6 +7,8 @@ import se.cuplex.bowerbird.recommend.Feature
 import se.cuplex.bowerbird.recommend.Recommendation
 import java.time.Duration
 import java.time.Instant
+import java.time.ZoneId
+import java.time.format.DateTimeFormatter
 import java.util.Locale
 
 internal fun formatDuration(seconds: Long): String = DateUtils.formatElapsedTime(seconds)
@@ -29,6 +31,25 @@ internal fun formatAge(at: Instant, now: Instant = Instant.now()): String {
         else -> minutes / (365 * 24 * 60) to "year"
     }
     return "$count $unit${if (count == 1L) "" else "s"} ago"
+}
+
+/** When a planned stream starts, in the time zone of the phone. */
+internal fun formatStart(
+    at: Instant,
+    is24Hour: Boolean,
+    now: Instant = Instant.now(),
+    zone: ZoneId = ZoneId.systemDefault(),
+): String {
+    if (at <= now) return "Starting soon"
+    val start = at.atZone(zone)
+    val time = start.format(DateTimeFormatter.ofPattern(if (is24Hour) "HH:mm" else "h:mm a", Locale.US))
+    val today = now.atZone(zone).toLocalDate()
+    val day = when (start.toLocalDate()) {
+        today -> "Today"
+        today.plusDays(1) -> "Tomorrow"
+        else -> start.format(DateTimeFormatter.ofPattern("EEEE, MMMM d", Locale.US))
+    }
+    return "$day at $time"
 }
 
 /** Views and age, as far as they are known. */

@@ -32,6 +32,8 @@ class YouTubeSource(context: Context) : VideoSource {
 
     override suspend fun recentUploads(channelId: String) = io { catalog.feed(rawId(channelId)) }
 
+    override suspend fun upcoming(channelId: String) = io { catalog.upcoming(rawId(channelId)) }
+
     override suspend fun related(videoId: String) = io { catalog.related(rawId(videoId)) }
 
     override suspend fun open(

@@ -378,10 +378,13 @@ class Library(
     /** Whether a video still is among the downloads. */
     fun isDownload(videoId: String): Flow<Boolean> = dao.isDownload(videoId).distinctUntilChanged()
 
-    /** Puts a video at the end of the queue, also when it failed before. */
-    suspend fun addDownload(video: Video) {
+    /**
+     * Puts a video at the end of the queue, also when it failed before. Returns false if it is
+     * already saved or waiting, so that nothing is downloaded twice.
+     */
+    suspend fun addDownload(video: Video): Boolean {
         saveVideos(listOf(video))
-        dao.saveDownload(DownloadRow(video.id, Instant.now()))
+        return dao.queueDownload(DownloadRow(video.id, Instant.now()))
     }
 
     /** Returns false if the user has removed it in the meantime. */

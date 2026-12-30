@@ -8,6 +8,7 @@ import androidx.compose.animation.animateContentSize
 import androidx.compose.animation.core.Animatable
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.gestures.detectTapGestures
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -34,6 +35,8 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.AssistChip
 import androidx.compose.material3.Button
 import androidx.compose.material3.CircularProgressIndicator
+import androidx.compose.material3.DropdownMenu
+import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.FilterChip
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
@@ -61,6 +64,7 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.hapticfeedback.HapticFeedbackType
+import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.layout.boundsInParent
 import androidx.compose.ui.layout.onGloballyPositioned
 import androidx.compose.ui.platform.LocalContext
@@ -69,6 +73,8 @@ import androidx.compose.ui.platform.LocalHapticFeedback
 import androidx.compose.ui.platform.LocalView
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.semantics.selected
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.SpanStyle
 import androidx.compose.ui.text.buildAnnotatedString
 import androidx.compose.ui.text.font.FontWeight
@@ -78,7 +84,9 @@ import androidx.compose.ui.text.withStyle
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.viewinterop.AndroidView
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import androidx.media3.common.C
 import androidx.media3.common.Player
+import androidx.media3.common.Tracks
 import androidx.media3.common.VideoSize
 import androidx.media3.common.util.UnstableApi
 import androidx.media3.ui.AspectRatioFrameLayout
@@ -97,7 +105,9 @@ import se.cuplex.bowerbird.model.ChatMessage
 import se.cuplex.bowerbird.model.Video
 import se.cuplex.bowerbird.player.NowPlaying
 import se.cuplex.bowerbird.player.PlayerController
+import se.cuplex.bowerbird.source.OpenedVideo
 import se.cuplex.bowerbird.source.VideoSource
+import se.cuplex.bowerbird.source.qualityOf
 
 internal class PlayerActions(
     val collapse: () -> Unit,
@@ -232,6 +242,7 @@ private fun PlayerContent(
     chat: PlayerChat,
     onVideoBottom: (Float) -> Unit,
 ) {
+    val queue by controller.queue.collectAsStateWithLifecycle()
     // The video keeps its place in the tree, so it doesn't restart when the layout changes.
     Column(Modifier.background(if (videoOnly) Color.Black else MaterialTheme.colorScheme.surface)) {
         Box(
@@ -246,30 +257,125 @@ private fun PlayerContent(
         ) {
             var controlsVisible by remember { mutableStateOf(true) }
             val listening by controller.listening.collectAsStateWithLifecycle()
+            val isLoading = now.opened == null && now.error == null
             VideoSurface(controller, showControls, videoOnly, player.setFullscreen, fills) {
                 controlsVisible = it
             }
             when {
                 now.error != null -> PlaybackError(now.error!!, controller::retry)
-                now.opened == null ->
-                    CircularProgressIndicator(Modifier.align(Alignment.Center), Color.White)
+                isLoading -> VideoLoading(Modifier.align(Alignment.Center))
             }
             if (!videoOnly && (controlsVisible || now.opened == null || now.error != null)) {
                 IconButton(player.collapse, Modifier.align(Alignment.TopStart)) {
                     Icon(painterResource(R.drawable.ic_expand), "Minimize", tint = Color.White)
                 }
             }
-            if (showControls && now.error == null && (controlsVisible || listening)) {
-                ListenButton(listening, Modifier.align(Alignment.TopEnd), controller::setListening)
+            // The menu stays open when the controls disappear.
+            var choosingQuality by remember { mutableStateOf(false) }
+            if (showControls && now.error == null &&
+                (controlsVisible || listening || choosingQuality)
+            ) {
+                Row(Modifier.align(Alignment.TopEnd), verticalAlignment = Alignment.CenterVertically) {
+                    if (!listening && now.opened != null) {
+                        QualityButton(controller, now.opened!!, choosingQuality) {
+                            choosingQuality = it
+                        }
+                    }
+                    ListenButton(listening, Modifier, controller::setListening)
+                }
+            }
+            if (videoOnly && showControls && (controlsVisible || isLoading || now.error != null)) {
+                queue?.let {
+                    // The space at the end is for the buttons above.
+                    FullscreenQueueBar(
+                        it, now.video.title, controller::skip,
+                        Modifier.align(Alignment.TopStart).padding(end = 232.dp),
+                    )
+                }
             }
         }
         if (!videoOnly) {
-            val queue by controller.queue.collectAsStateWithLifecycle()
             queue?.let { QueueBar(it, controller::skip) }
             Details(controller, now, source, subscribed, liked, player, videos, comments, chat)
         }
     }
 }
+
+/**
+ * Covers the play button, which still belongs to the previous video in a queue. Loading can take
+ * several seconds, and with that button it would look as if everything had stopped.
+ */
+@Composable
+private fun VideoLoading(modifier: Modifier) = Box(
+    modifier.size(72.dp).clip(CircleShape).background(Color.Black)
+        .pointerInput(Unit) { detectTapGestures { } },
+    contentAlignment = Alignment.Center,
+) { CircularProgressIndicator(color = Color.White) }
+
+/** Shows the size of the picture, and offers the others there are. */
+@Composable
+private fun QualityButton(
+    controller: PlayerController,
+    opened: OpenedVideo,
+    isOpen: Boolean,
+    onOpen: (Boolean) -> Unit,
+) {
+    val player = controller.player
+    var size by remember(player) { mutableStateOf(player.videoSize) }
+    var tracks by remember(player) { mutableStateOf(player.currentTracks) }
+    DisposableEffect(player) {
+        val listener = object : Player.Listener {
+            override fun onVideoSizeChanged(videoSize: VideoSize) {
+                size = videoSize
+            }
+
+            override fun onTracksChanged(new: Tracks) {
+                tracks = new
+            }
+        }
+        player.addListener(listener)
+        onDispose { player.removeListener(listener) }
+    }
+    val qualities = remember(opened, tracks) { opened.qualities.ifEmpty { tracks.qualities() } }
+    if (qualities.size < 2 || size.height == 0) return
+    val now = qualityOf(size.width, size.height)
+    Box(Modifier.padding(start = 8.dp)) {
+        Text(
+            "${now}p",
+            Modifier.clip(CircleShape).background(Color(0x800B0E22))
+                .clickable(onClickLabel = "Choose the quality", role = Role.Button) { onOpen(true) }
+                .padding(horizontal = 14.dp, vertical = 10.dp),
+            color = Color.White, style = MaterialTheme.typography.labelLarge,
+        )
+        DropdownMenu(isOpen, { onOpen(false) }) {
+            qualities.forEach { quality ->
+                DropdownMenuItem(
+                    {
+                        Text(
+                            "${quality}p",
+                            color = if (quality == now) {
+                                MaterialTheme.colorScheme.primary
+                            } else {
+                                Color.Unspecified
+                            },
+                        )
+                    },
+                    {
+                        onOpen(false)
+                        if (quality != now) controller.setQuality(quality)
+                    },
+                    Modifier.semantics { selected = quality == now },
+                )
+            }
+        }
+    }
+}
+
+/** The picture sizes in a stream that has several. */
+private fun Tracks.qualities(): List<Int> =
+    groups.filter { it.type == C.TRACK_TYPE_VIDEO }.flatMap { group ->
+        (0 until group.length).filter { group.isTrackSupported(it) }.map(group::getTrackFormat)
+    }.filter { it.height > 0 }.map { qualityOf(it.width, it.height) }.distinct().sortedDescending()
 
 /** Switches between watching and only hearing the video. */
 @Composable

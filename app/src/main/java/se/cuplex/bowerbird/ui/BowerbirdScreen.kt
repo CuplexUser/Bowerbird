@@ -1,7 +1,9 @@
 package se.cuplex.bowerbird.ui
 
+import android.content.ActivityNotFoundException
 import android.content.Intent
 import android.content.res.Configuration
+import android.provider.CalendarContract
 import androidx.activity.compose.BackHandler
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts.CreateDocument
@@ -69,6 +71,7 @@ import se.cuplex.bowerbird.model.Channel
 import se.cuplex.bowerbird.model.Reaction
 import se.cuplex.bowerbird.model.Video
 import se.cuplex.bowerbird.model.sourceOf
+import se.cuplex.bowerbird.source.Upcoming
 import se.cuplex.bowerbird.source.VideoSource
 import java.time.Duration
 
@@ -183,6 +186,23 @@ internal fun BowerbirdScreen(
             snackbar.showSnackbar(text)
         }
         Unit
+    }
+    val remind = { upcoming: Upcoming ->
+        val video = upcoming.video
+        val start = upcoming.startsAt.toEpochMilli()
+        val event = Intent(Intent.ACTION_INSERT, CalendarContract.Events.CONTENT_URI)
+            .putExtra(CalendarContract.Events.TITLE, "${video.channelName}: ${video.title}")
+            .putExtra(
+                CalendarContract.Events.DESCRIPTION,
+                app.sources.getValue(sourceOf(video.id)).webUrl(video.id),
+            )
+            .putExtra(CalendarContract.EXTRA_EVENT_BEGIN_TIME, start)
+            .putExtra(CalendarContract.EXTRA_EVENT_END_TIME, start + 60 * 60 * 1000)
+        try {
+            context.startActivity(event)
+        } catch (_: ActivityNotFoundException) {
+            tell("There is no calendar app on this phone")
+        }
     }
     val changeNest = { channel: Channel, on: Boolean ->
         val before = nestChannels.orEmpty().map { it.id }
@@ -433,7 +453,7 @@ internal fun BowerbirdScreen(
                                             app.settings.saveHistory::value,
                                         )
                                     },
-                                    id in subscribedIds, setSubscribed, nest, actions, padding,
+                                    id in subscribedIds, setSubscribed, nest, actions, remind, padding,
                                 )
                             }
                             tab == Tab.NEST -> NestScreen(

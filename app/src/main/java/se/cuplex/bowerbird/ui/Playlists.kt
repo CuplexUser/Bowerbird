@@ -15,6 +15,7 @@ import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.lazy.grid.GridCells
 import androidx.compose.foundation.lazy.grid.GridItemSpan
 import androidx.compose.foundation.lazy.grid.LazyVerticalGrid
@@ -23,6 +24,7 @@ import androidx.compose.foundation.lazy.grid.itemsIndexed
 import androidx.compose.foundation.lazy.grid.rememberLazyGridState
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.selection.toggleable
+import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.AlertDialog
@@ -54,6 +56,7 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusRequester
+import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.text.input.KeyboardCapitalization
@@ -461,6 +464,43 @@ private fun NameDialog(
     )
 }
 
+/** The same as [QueueBar] on top of the video, for when there is nothing but the video. */
+@Composable
+internal fun FullscreenQueueBar(
+    queue: Queue,
+    title: String,
+    onSkip: (Int) -> Unit,
+    modifier: Modifier = Modifier,
+) = Surface(
+    modifier.padding(8.dp).widthIn(max = 440.dp),
+    shape = CircleShape, color = Color(0x800B0E22), contentColor = Color.White,
+) {
+    // The buttons come first, so that they stay in place when the title changes.
+    Row(Modifier.padding(start = 4.dp, end = 20.dp), verticalAlignment = Alignment.CenterVertically) {
+        SkipButtons(queue, onSkip)
+        Column(Modifier.padding(start = 8.dp)) {
+            Text(
+                title, style = MaterialTheme.typography.labelLarge,
+                maxLines = 1, overflow = TextOverflow.Ellipsis,
+            )
+            Text(
+                "${queue.index + 1} of ${queue.videos.size}",
+                style = MaterialTheme.typography.bodySmall, maxLines = 1,
+            )
+        }
+    }
+}
+
+@Composable
+private fun SkipButtons(queue: Queue, onSkip: (Int) -> Unit) {
+    IconButton({ onSkip(-1) }, enabled = queue.previous != null) {
+        Icon(painterResource(R.drawable.ic_previous), "Previous video")
+    }
+    IconButton({ onSkip(1) }, enabled = queue.next != null) {
+        Icon(painterResource(R.drawable.ic_next), "Next video")
+    }
+}
+
 /** Shows what else is going to play, below the video. */
 @Composable
 internal fun QueueBar(queue: Queue, onSkip: (Int) -> Unit) = Surface(
@@ -482,11 +522,6 @@ internal fun QueueBar(queue: Queue, onSkip: (Int) -> Unit) = Surface(
                 style = MaterialTheme.typography.bodySmall, maxLines = 1,
             )
         }
-        IconButton({ onSkip(-1) }, enabled = queue.previous != null) {
-            Icon(painterResource(R.drawable.ic_previous), "Previous video")
-        }
-        IconButton({ onSkip(1) }, enabled = queue.next != null) {
-            Icon(painterResource(R.drawable.ic_next), "Next video")
-        }
+        SkipButtons(queue, onSkip)
     }
 }
