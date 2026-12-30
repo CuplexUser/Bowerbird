@@ -82,6 +82,10 @@ private enum class HomePage(val title: String) {
 
 private const val HISTORY = "history"
 private const val SETTINGS = "settings"
+
+/** Followed by the name of a [SettingsPage]. */
+private const val SETTINGS_PAGE = "settings:"
+private val ACCOUNTS = SETTINGS_PAGE + SettingsPage.ACCOUNTS.name
 private const val CHANNELS = "channels"
 private const val NEST_ADD = "nest add"
 private const val DOWNLOADS = "downloads"
@@ -152,7 +156,9 @@ internal fun BowerbirdScreen(
         if (app.settings.lookForUpdates.value) app.updates.checkIfDue()
         val release = app.updates.state.value.available ?: return@LaunchedEffect
         val answer = snackbar.showSnackbar("Bowerbird ${release.versionName} is available", "View")
-        if (answer == SnackbarResult.ActionPerformed) pages = pages + SETTINGS
+        if (answer == SnackbarResult.ActionPerformed) {
+            pages = pages + (SETTINGS_PAGE + SettingsPage.ABOUT.name)
+        }
     }
     LaunchedEffect(subscriptions?.size) {
         subscriptions?.let {
@@ -362,7 +368,7 @@ internal fun BowerbirdScreen(
                                     NEST_ADD -> "Add to Nest"
                                     DOWNLOADS -> "Downloads"
                                     RUMBLE_SIGN_IN, RUMBLE_CHECK -> "Rumble"
-                                    else -> page.substringAfter('\n')
+                                    else -> settingsPage(page)?.title ?: page.substringAfter('\n')
                                 },
                                 onBack = if (page != null) ({ pages = pages.dropLast(1) }) else null,
                                 home = home.takeIf { page == null && tab == Tab.HOME },
@@ -407,8 +413,12 @@ internal fun BowerbirdScreen(
                         when {
                             page == HISTORY -> HistoryScreen(history, actions, padding)
                             page == SETTINGS -> SettingsScreen(app, padding) {
-                                pages = pages + RUMBLE_SIGN_IN
+                                pages = pages + (SETTINGS_PAGE + it.name)
                             }
+                            page != null && settingsPage(page) != null -> SettingsPageScreen(
+                                settingsPage(page)!!, app, padding,
+                                onRumblePage = { pages = pages + RUMBLE_SIGN_IN },
+                            )
                             page == CHANNELS -> {
                                 val channels by remember { library.subscriptionDetails() }
                                     .collectAsStateWithLifecycle(null)
@@ -469,7 +479,7 @@ internal fun BowerbirdScreen(
                                     app, { pages = pages + "$PLAYLIST${it.id}\n${it.name}" },
                                     watched, onHistory = { pages = pages + HISTORY },
                                     downloads, onDownloads = { pages = pages + DOWNLOADS },
-                                    onConnect = { pages = pages + SETTINGS }, padding,
+                                    onConnect = { pages = pages + ACCOUNTS }, padding,
                                 )
                             }
                             else -> TabContent(
@@ -484,7 +494,7 @@ internal fun BowerbirdScreen(
                                     }
                                 },
                                 onFindChannels = { tab = Tab.SEARCH },
-                                onConnect = { pages = pages + SETTINGS }, sources,
+                                onConnect = { pages = pages + ACCOUNTS }, sources,
                                 onCheck = { pages = pages + RUMBLE_CHECK }, videoSearches,
                             )
                         }
@@ -507,6 +517,8 @@ internal fun BowerbirdScreen(
             val listening by controller.listening.collectAsStateWithLifecycle()
             KeepScreenOn(playing && !listening)
             val fillsScreen by app.settings.fillsScreen.collectAsStateWithLifecycle()
+            val slidesForBrightness by app.settings.slideForBrightness.collectAsStateWithLifecycle()
+            val hasUsedBrightness by app.settings.hasUsedBrightness.collectAsStateWithLifecycle()
             val videoOnly = fullscreen || sideways || inPictureInPicture
             BackHandler { if (videoOnly) onFullscreen(false) else onPlayerExpanded(false) }
             DisposableEffect(videoOnly) {
@@ -524,6 +536,9 @@ internal fun BowerbirdScreen(
                     setFullscreen = onFullscreen,
                     fillsScreen = fillsScreen,
                     setFillsScreen = app.settings::setFillsScreen,
+                    slidesForBrightness = slidesForBrightness,
+                    hasUsedBrightness = hasUsedBrightness,
+                    onBrightnessUsed = app.settings::setBrightnessUsed,
                     setSubscribed = setSubscribed,
                     setLiked = { video, on ->
                         app.scope.launch { library.setLiked(video, on) }
@@ -541,7 +556,7 @@ internal fun BowerbirdScreen(
                         isReady = if (isRumble) rumble.signedIn else account.connected,
                         siteName = if (isRumble) "Rumble" else "YouTube",
                         connect = {
-                            pages = pages + SETTINGS
+                            pages = pages + ACCOUNTS
                             onPlayerExpanded(false)
                         },
                         send = if (isRumble) app.rumble::sendChat else app.account::sendChat,
@@ -557,6 +572,9 @@ internal fun BowerbirdScreen(
     menu?.let { VideoMenu(it, menuActions) { menu = null } }
     saving?.let { SaveSheet(it, app, tell) { saving = null } }
 }
+
+private fun settingsPage(page: String): SettingsPage? =
+    SettingsPage.entries.find { page == SETTINGS_PAGE + it.name }
 
 @Composable
 private fun TabContent(

@@ -3,6 +3,7 @@ package se.cuplex.bowerbird.ui
 import android.content.ClipData
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -16,6 +17,7 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.lazy.rememberLazyListState
+import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.InlineTextContent
@@ -29,6 +31,7 @@ import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.ModalBottomSheet
+import androidx.compose.material3.SuggestionChip
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.material3.TextField
@@ -58,6 +61,7 @@ import androidx.compose.ui.text.buildAnnotatedString
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.text.input.KeyboardCapitalization
+import androidx.compose.ui.text.input.TextFieldValue
 import androidx.compose.ui.text.withStyle
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.em
@@ -168,7 +172,7 @@ internal fun ChatPanel(
 
     Column(Modifier.fillMaxSize().navigationBarsPadding().imePadding()) {
         Messages(shown, model.status, Modifier.weight(1f)) { chosen = it }
-        if (writer != null) ChatInput(writer, videoId)
+        if (writer != null) ChatInput(writer, videoId) { shown.map { it.author } }
     }
     chosen?.let { message ->
         MessageMenu(
@@ -300,7 +304,12 @@ private fun MessageMenu(message: ChatMessage, onDismiss: () -> Unit, onHideAutho
 }
 
 @Composable
-private fun ChatInput(writer: ChatWriter, videoId: String) {
+private fun ChatInput(
+    writer: ChatWriter,
+    videoId: String,
+    /** Who wrote something, the latest first. */
+    authors: () -> List<String>,
+) {
     if (!writer.isReady) {
         TextButton(writer.connect, Modifier.fillMaxWidth().padding(horizontal = 16.dp)) {
             Text("Connect ${writer.siteName} to write in the chat")
@@ -308,11 +317,16 @@ private fun ChatInput(writer: ChatWriter, videoId: String) {
         return
     }
     val scope = rememberCoroutineScope()
-    var text by rememberSaveable(videoId) { mutableStateOf("") }
+    var text by rememberSaveable(videoId, stateSaver = TextFieldValue.Saver) {
+        mutableStateOf(TextFieldValue())
+    }
+    val mention = text.mention()
+    // New messages don't change the names, so they stay in place for the finger.
+    val names = remember(mention) { mention?.let { matchingNames(it, authors()) }.orEmpty() }
     var note by remember(videoId) { mutableStateOf<String?>(null) }
     var sending by remember(videoId) { mutableStateOf(false) }
     val send = send@{
-        val message = text.trim()
+        val message = text.text.trim()
         if (message.isEmpty() || sending) return@send
         sending = true
         note = null
@@ -320,7 +334,7 @@ private fun ChatInput(writer: ChatWriter, videoId: String) {
             val problem = writer.send(videoId, message)
             sending = false
             note = problem ?: "Sent. It shows up here in a few seconds."
-            if (problem == null) text = ""
+            if (problem == null) text = TextFieldValue()
         }
     }
     Column(Modifier.padding(horizontal = 12.dp, vertical = 8.dp)) {
@@ -331,11 +345,27 @@ private fun ChatInput(writer: ChatWriter, videoId: String) {
                 color = MaterialTheme.colorScheme.onSurfaceVariant,
             )
         }
+        if (names.isNotEmpty()) {
+            Row(
+                Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()),
+                horizontalArrangement = Arrangement.spacedBy(8.dp),
+            ) {
+                names.forEach { name ->
+                    SuggestionChip(
+                        {
+                            val new = text.withMention(name)
+                            if (new.text.length <= MAX_MESSAGE) text = new
+                        },
+                        { Text("@$name") },
+                    )
+                }
+            }
+        }
         Row(verticalAlignment = Alignment.CenterVertically) {
             TextField(
                 text,
                 {
-                    text = it.take(MAX_MESSAGE)
+                    text = it.copy(it.text.take(MAX_MESSAGE))
                     note = null
                 },
                 Modifier.weight(1f), placeholder = { Text("Write in the chat") },
@@ -355,7 +385,7 @@ private fun ChatInput(writer: ChatWriter, videoId: String) {
                 if (sending) {
                     CircularProgressIndicator(Modifier.size(24.dp))
                 } else {
-                    IconButton({ send() }, enabled = text.isNotBlank()) {
+                    IconButton({ send() }, enabled = text.text.isNotBlank()) {
                         Icon(painterResource(R.drawable.ic_send), "Send")
                     }
                 }

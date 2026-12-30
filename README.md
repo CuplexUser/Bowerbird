@@ -45,6 +45,7 @@ history on your phone. It is named after the bird that collects things it likes.
   the history.
 - **Fill the screen:** spread two fingers in fullscreen to remove the black bars, and pinch to see
   the whole picture again.
+- **Brightness in fullscreen:** hold a finger on the left side of the video, then slide up or down.
 - Up to 1080p, with separate limits for Wi-Fi and mobile data in the settings.
 - **Your own look:** light, dark and nearly black themes in six colors or those of your wallpaper,
   large or compact lists, and larger or smaller channels.

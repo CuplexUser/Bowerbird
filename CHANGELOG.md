@@ -4,6 +4,14 @@ The section of a version is its release note. The app shows it before an update,
 all of them. Both take it as plain text, so use short lines and lists, without links or bold text.
 `.\run notes` shows how it will look.
 
+## 0.8.0
+
+- The next video of a playlist loads while the one before it still plays, so it starts right away
+- Change the brightness in fullscreen: hold a finger on the left side of the video, then slide up or down. You can turn this off in the settings
+- Swipe the small player up to open it
+- Settings are now grouped into pages
+- Type @ and two letters in a live chat to choose the name of someone who wrote there
+
 ## 0.7.0
 
 - Next and previous buttons in fullscreen, when you play a playlist

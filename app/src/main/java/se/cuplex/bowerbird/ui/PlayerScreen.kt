@@ -6,9 +6,13 @@ import android.view.ViewGroup
 import androidx.annotation.OptIn
 import androidx.compose.animation.animateContentSize
 import androidx.compose.animation.core.Animatable
+import androidx.compose.animation.core.animate
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.gestures.Orientation
 import androidx.compose.foundation.gestures.detectTapGestures
+import androidx.compose.foundation.gestures.draggable
+import androidx.compose.foundation.gestures.rememberDraggableState
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -50,6 +54,7 @@ import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableFloatStateOf
+import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateListOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.produceState
@@ -115,6 +120,10 @@ internal class PlayerActions(
     /** Whether the picture fills the whole screen, which cuts off what doesn't fit. */
     val fillsScreen: Boolean,
     val setFillsScreen: (Boolean) -> Unit,
+    /** Whether a finger on the left side of the picture can change the brightness. */
+    val slidesForBrightness: Boolean,
+    val hasUsedBrightness: Boolean,
+    val onBrightnessUsed: () -> Unit,
     val setSubscribed: (Channel, Boolean) -> Unit,
     val setLiked: (Video, Boolean) -> Unit,
     val save: (Video) -> Unit,
@@ -149,11 +158,19 @@ internal fun PlayerScreen(
     val offset = remember { Animatable(0f) }
     var videoBottom by remember { mutableFloatStateOf(0f) }
     val canFill = videoOnly && showControls && rememberIsWide(controller.player)
+    val slides = videoOnly && showControls && player.slidesForBrightness
+    val brightness = rememberBrightness(slides)
     val haptics = LocalHapticFeedback.current
     var notice by remember { mutableStateOf<String?>(null) }
     LaunchedEffect(notice) {
         delay(1_200)
         notice = null
+    }
+    // Counts up, so that another try shows the hint for the whole time again.
+    var hint by remember { mutableIntStateOf(0) }
+    LaunchedEffect(hint) {
+        delay(3_000)
+        hint = 0
     }
     val density = LocalDensity.current
     val farEnough = with(density) { 120.dp.toPx() }
@@ -175,7 +192,22 @@ internal fun PlayerScreen(
                         }
                     }
                 }
-                Modifier.then(if (canFill) Modifier.pinch(onPinch) else Modifier).dragDown(
+                val hasUsed by rememberUpdatedState(player.hasUsedBrightness)
+                val slide = if (slides) {
+                    Modifier.slideForBrightness(
+                        brightness,
+                        onStart = {
+                            haptics.performHapticFeedback(HapticFeedbackType.LongPress)
+                            hint = 0
+                            player.onBrightnessUsed()
+                        },
+                        // Down also leaves fullscreen, so then it only helps those who are new.
+                        onTooSoon = { up -> if (up || !hasUsed) hint++ },
+                    )
+                } else {
+                    Modifier
+                }
+                slide.then(if (canFill) Modifier.pinch(onPinch) else Modifier).dragDown(
                     videoOnly, { videoBottom },
                     onDrag = { if (!videoOnly) scope.launch { offset.snapTo(it) } },
                     onEnd = { distance, velocity ->
@@ -195,6 +227,13 @@ internal fun PlayerScreen(
                 fills = canFill && player.fillsScreen, player, videos, comments, chat,
                 onVideoBottom = { videoBottom = it },
             )
+        }
+        brightness.level?.let {
+            BrightnessBar(it, Modifier.align(Alignment.TopCenter).padding(top = 12.dp))
+        }
+        // Outside fullscreen, it would explain something that doesn't work there.
+        if (hint > 0 && slides) {
+            BrightnessHint(Modifier.align(Alignment.TopCenter).padding(top = 12.dp))
         }
         notice?.let {
             Text(
@@ -645,7 +684,7 @@ private fun About(
     }
 }
 
-/** The small bar above the navigation while something plays. */
+/** The small bar above the navigation while something plays. A tap or a swipe up opens it. */
 @Composable
 internal fun MiniPlayer(
     controller: PlayerController,
@@ -654,8 +693,24 @@ internal fun MiniPlayer(
     modifier: Modifier = Modifier,
 ) {
     val playing by rememberIsPlaying(controller)
+    var moved by remember { mutableFloatStateOf(0f) }
+    val density = LocalDensity.current
+    val farEnough = with(density) { 48.dp.toPx() }
+    val fastEnough = with(density) { 400.dp.toPx() }
+    val drag = rememberDraggableState {
+        moved = (moved + it).coerceAtMost(0f)
+        if (moved < -farEnough) onExpand()
+    }
     Surface(
-        modifier.padding(horizontal = 8.dp).padding(bottom = 8.dp)
+        modifier.graphicsLayer { translationY = moved }
+            .draggable(
+                drag, Orientation.Vertical,
+                onDragStopped = { velocity ->
+                    if (velocity < -fastEnough) onExpand()
+                    animate(moved, 0f) { value, _ -> moved = value }
+                },
+            )
+            .padding(horizontal = 8.dp).padding(bottom = 8.dp)
             .clip(RoundedCornerShape(16.dp)).clickable(onClickLabel = "Open", onClick = onExpand),
         color = MaterialTheme.colorScheme.primaryContainer,
         contentColor = MaterialTheme.colorScheme.onPrimaryContainer,

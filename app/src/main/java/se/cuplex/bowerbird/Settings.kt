@@ -184,6 +184,27 @@ class Settings(context: Context) {
         stored.edit().putBoolean(FILLS_SCREEN, on).apply()
     }
 
+    private val brightnessState = MutableStateFlow(stored.getBoolean(BRIGHTNESS, true))
+
+    /** Whether a finger on the left side of a video in fullscreen can change the brightness. */
+    val slideForBrightness: StateFlow<Boolean> = brightnessState.asStateFlow()
+
+    fun setSlideForBrightness(on: Boolean) {
+        brightnessState.value = on
+        stored.edit().putBoolean(BRIGHTNESS, on).apply()
+    }
+
+    private val brightnessUsedState = MutableStateFlow(stored.getBoolean(BRIGHTNESS_USED, false))
+
+    /** Whether the user has found out how to change the brightness, so needs fewer hints. */
+    val hasUsedBrightness: StateFlow<Boolean> = brightnessUsedState.asStateFlow()
+
+    fun setBrightnessUsed() {
+        if (brightnessUsedState.value) return
+        brightnessUsedState.value = true
+        stored.edit().putBoolean(BRIGHTNESS_USED, true).apply()
+    }
+
     fun setLookForUpdates(on: Boolean) {
         updatesState.value = on
         stored.edit().putBoolean(UPDATES, on).apply()
@@ -231,7 +252,7 @@ class Settings(context: Context) {
         .put(HIDE_SHORTS, feed.value.hideShorts).put(SAVE_HISTORY, saveHistory.value)
         .put(RUMBLE, rumble.value).put(UPDATES, lookForUpdates.value)
         .put(FILLS_SCREEN, fillsScreen.value).put(FLOATING, floatingWindow.value)
-        .put(SHADE, look.value.shade.name)
+        .put(BRIGHTNESS, slideForBrightness.value).put(SHADE, look.value.shade.name)
         .put(DARKER, look.value.darker).put(WALLPAPER, look.value.wallpaper)
         .put(ACCENT, look.value.accent.name).put(LARGE_VIDEOS, look.value.largeVideos.name)
         .put(CHANNEL_SIZE, look.value.channelSize.name).put(START_TAB, tabs.value.start.name)
@@ -255,6 +276,7 @@ class Settings(context: Context) {
         setLookForUpdates(saved.optBoolean(UPDATES, lookForUpdates.value))
         setFloatingWindow(saved.optBoolean(FLOATING, floatingWindow.value))
         setFillsScreen(saved.optBoolean(FILLS_SCREEN, fillsScreen.value))
+        setSlideForBrightness(saved.optBoolean(BRIGHTNESS, slideForBrightness.value))
         setLook(
             Look(
                 named(saved.optString(SHADE)) ?: look.value.shade,
@@ -309,6 +331,8 @@ class Settings(context: Context) {
         private const val RUMBLE = "rumble"
         private const val UPDATES = "lookForUpdates"
         private const val FILLS_SCREEN = "fillsScreen"
+        private const val BRIGHTNESS = "slideForBrightness"
+        private const val BRIGHTNESS_USED = "brightnessUsed"
         private const val FLOATING = "floatingWindow"
         private const val SHADE = "shade"
         private const val DARKER = "darker"

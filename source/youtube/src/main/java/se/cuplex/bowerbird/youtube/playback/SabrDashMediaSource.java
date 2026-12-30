@@ -39,6 +39,7 @@ import androidx.media3.exoplayer.upstream.Allocator;
 import org.schabi.newpipe.extractor.services.youtube.sabr.YoutubeSabrFormatTimeline;
 
 import java.io.ByteArrayInputStream;
+import java.io.Closeable;
 import java.io.IOException;
 import java.nio.charset.StandardCharsets;
 import java.util.List;
@@ -47,7 +48,8 @@ import java.util.LinkedHashMap;
 import java.util.Map;
 import java.util.Collections;
 
-public final class SabrDashMediaSource extends CompositeMediaSource<Integer> {
+public final class SabrDashMediaSource extends CompositeMediaSource<Integer>
+        implements Closeable {
     private static final String TAG = "SabrDashMediaSource";
     private static final long SEEK_FORWARD_SYNC_TOLERANCE_US = 2_000_000L;
     private static final long START_POSITION_FORWARD_SNAP_US = 500_000L;
@@ -105,6 +107,13 @@ public final class SabrDashMediaSource extends CompositeMediaSource<Integer> {
     @Override
     public MediaItem getMediaItem() {
         return mediaItem;
+    }
+
+    /** For a source that was opened ahead but never played: deletes what it already loaded. */
+    @Override
+    public synchronized void close() {
+        if (bridge != null) bridge.stop();
+        bridge = null;
     }
 
     int getMaxStreamProtectionStatus() {

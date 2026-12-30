@@ -1,7 +1,9 @@
 package se.cuplex.bowerbird.ui
 
+import androidx.annotation.DrawableRes
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -20,9 +22,11 @@ import androidx.compose.foundation.selection.selectable
 import androidx.compose.foundation.selection.selectableGroup
 import androidx.compose.foundation.selection.toggleable
 import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.FilterChip
+import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.SegmentedButton
@@ -38,6 +42,7 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
@@ -49,12 +54,83 @@ import se.cuplex.bowerbird.Accent
 import se.cuplex.bowerbird.BowerbirdApp
 import se.cuplex.bowerbird.ChannelSize
 import se.cuplex.bowerbird.LargeVideos
+import se.cuplex.bowerbird.R
 import se.cuplex.bowerbird.Settings
 import se.cuplex.bowerbird.Shade
 import se.cuplex.bowerbird.Tab
 
+internal enum class SettingsPage(
+    val title: String,
+    /** What is on the page, in the words that someone would look for. */
+    val contents: String,
+    @DrawableRes val icon: Int,
+) {
+    ACCOUNTS("Accounts", "YouTube, Rumble, import from NewPipe", R.drawable.ic_person),
+    FEEDS("Feeds and history", "New channels, Shorts, watch history", R.drawable.ic_subscriptions),
+    APPEARANCE("Appearance", "Theme, color, size of lists, tabs", R.drawable.ic_palette),
+    PLAYER("Player", "Quality, brightness, leaving the app", R.drawable.ic_play),
+    DOWNLOADS("Downloads", "Quality, only on Wi-Fi", R.drawable.ic_download),
+    CHAT("Live chat", "Hidden words and people", R.drawable.ic_chat),
+    BACKUP("Backup", "Save and restore your data", R.drawable.ic_save),
+    ABOUT("About", "Version, updates, problem report", R.drawable.ic_info),
+}
+
+/** Pages that go together are in one block. */
+private val BLOCKS = listOf(
+    listOf(SettingsPage.ACCOUNTS, SettingsPage.FEEDS, SettingsPage.APPEARANCE),
+    listOf(SettingsPage.PLAYER, SettingsPage.DOWNLOADS, SettingsPage.CHAT),
+    listOf(SettingsPage.BACKUP, SettingsPage.ABOUT),
+)
+
 @Composable
 internal fun SettingsScreen(
+    app: BowerbirdApp,
+    padding: PaddingValues,
+    onOpen: (SettingsPage) -> Unit,
+) = Column(
+    Modifier.fillMaxSize().padding(padding).verticalScroll(rememberScrollState())
+        .padding(horizontal = 16.dp, vertical = 8.dp).widthIn(max = 560.dp),
+    verticalArrangement = Arrangement.spacedBy(16.dp),
+) {
+    val updates by app.updates.state.collectAsStateWithLifecycle()
+    BLOCKS.forEach { pages ->
+        Column(
+            Modifier.clip(RoundedCornerShape(20.dp))
+                .background(MaterialTheme.colorScheme.surfaceContainer),
+        ) {
+            pages.forEach { page ->
+                val release = updates.available.takeIf { page == SettingsPage.ABOUT }
+                PageRow(
+                    page, release?.let { "Version ${it.versionName} is available" },
+                ) { onOpen(page) }
+            }
+        }
+    }
+}
+
+@Composable
+private fun PageRow(page: SettingsPage, news: String?, onOpen: () -> Unit) = Row(
+    Modifier.fillMaxWidth().clickable(role = Role.Button, onClick = onOpen)
+        .padding(horizontal = 16.dp, vertical = 12.dp),
+    verticalAlignment = Alignment.CenterVertically,
+) {
+    Icon(painterResource(page.icon), null, tint = MaterialTheme.colorScheme.primary)
+    Column(Modifier.padding(start = 16.dp)) {
+        Text(page.title, style = MaterialTheme.typography.titleMedium)
+        Text(
+            news ?: page.contents, style = MaterialTheme.typography.bodyMedium,
+            color = if (news != null) {
+                MaterialTheme.colorScheme.primary
+            } else {
+                MaterialTheme.colorScheme.onSurfaceVariant
+            },
+        )
+    }
+}
+
+@Composable
+internal fun SettingsPageScreen(
+    page: SettingsPage,
     app: BowerbirdApp,
     padding: PaddingValues,
     onRumblePage: () -> Unit,
@@ -62,20 +138,39 @@ internal fun SettingsScreen(
     Modifier.fillMaxSize().padding(padding).verticalScroll(rememberScrollState())
         .padding(horizontal = 20.dp).widthIn(max = 560.dp),
 ) {
-    AccountSection(app, onRumblePage)
-    LookSettings(app.settings)
-    TabSettings(app.settings)
-    RecommendationSettings(app.settings)
-    ChatSettings(app.settings)
+    when (page) {
+        SettingsPage.ACCOUNTS -> AccountSection(app, onRumblePage)
+        SettingsPage.FEEDS -> FeedSettings(app.settings)
+        SettingsPage.APPEARANCE -> {
+            LookSettings(app.settings)
+            TabSettings(app.settings)
+        }
+        SettingsPage.PLAYER -> PlayerSettings(app.settings)
+        SettingsPage.DOWNLOADS -> DownloadSettings(app)
+        SettingsPage.CHAT -> ChatSettings(app.settings)
+        SettingsPage.BACKUP -> BackupSection(app)
+        SettingsPage.ABOUT -> AboutSection(app)
+    }
+    Spacer(Modifier.height(32.dp))
+}
+
+@Composable
+private fun PlayerSettings(settings: Settings) {
     Heading("Video quality")
     Explanation(
         "The highest quality to load. Lower quality uses less data. A change applies from the " +
             "next video you open.",
     )
-    QualityChoice("On Wi-Fi", app.settings.wifiHeight)
-    QualityChoice("On mobile data", app.settings.mobileHeight)
-    DownloadSettings(app)
-    val floating by app.settings.floatingWindow.collectAsStateWithLifecycle()
+    QualityChoice("On Wi-Fi", settings.wifiHeight)
+    QualityChoice("On mobile data", settings.mobileHeight)
+    val slides by settings.slideForBrightness.collectAsStateWithLifecycle()
+    Heading("Fullscreen")
+    Choice(
+        "Slide for brightness",
+        "Hold a finger on the left side of the video until the phone buzzes, then slide up or down",
+        slides, settings::setSlideForBrightness,
+    )
+    val floating by settings.floatingWindow.collectAsStateWithLifecycle()
     Heading("Leaving the app")
     Choice(
         "Show a small window",
@@ -84,17 +179,13 @@ internal fun SettingsScreen(
         } else {
             "Only the sound goes on, which uses less data and battery"
         },
-        floating, app.settings::setFloatingWindow,
+        floating, settings::setFloatingWindow,
     )
-    BackupSection(app)
-    AboutSection(app)
-    Spacer(Modifier.height(32.dp))
 }
 
 @Composable
 private fun DownloadSettings(app: BowerbirdApp) {
     val wifiOnly by app.settings.downloadOnWifiOnly.collectAsStateWithLifecycle()
-    Heading("Downloads")
     QualityChoice("Highest quality", app.settings.downloadHeight)
     Choice(
         "Only on Wi-Fi",
@@ -113,7 +204,7 @@ private fun DownloadSettings(app: BowerbirdApp) {
 @Composable
 private fun LookSettings(settings: Settings) {
     val look by settings.look.collectAsStateWithLifecycle()
-    Heading("Appearance")
+    Heading("Theme")
     Segments(
         Shade.entries, look.shade, Modifier.padding(top = 16.dp),
         {
@@ -141,6 +232,7 @@ private fun LookSettings(settings: Settings) {
             ) { settings.setLook(look.copy(accent = accent, wallpaper = false)) }
         }
     }
+    Heading("Lists")
     Subheading("Large videos")
     Segments(
         LargeVideos.entries, look.largeVideos, Modifier,
@@ -210,10 +302,9 @@ private fun TabSettings(settings: Settings) {
 }
 
 @Composable
-private fun RecommendationSettings(settings: Settings) {
+private fun FeedSettings(settings: Settings) {
     val feed by settings.feed.collectAsStateWithLifecycle()
     val saveHistory by settings.saveHistory.collectAsStateWithLifecycle()
-    Heading("Recommendations")
     val tenths = (feed.discoveryShare * 10).roundToInt()
     Text(
         "New channels in For you", Modifier.padding(top = 16.dp),
@@ -231,6 +322,7 @@ private fun RecommendationSettings(settings: Settings) {
     Choice(
         "Hide Shorts", "In the feeds and in Subscriptions", feed.hideShorts,
     ) { settings.setFeed(feed.copy(hideShorts = it)) }
+    Heading("History")
     Choice(
         "Save history",
         "When this is off, what you watch and search for isn't remembered and doesn't change " +
@@ -243,7 +335,6 @@ private fun RecommendationSettings(settings: Settings) {
 private fun ChatSettings(settings: Settings) {
     val words by settings.hiddenChatWords.collectAsStateWithLifecycle()
     val people by settings.hiddenChatPeople.collectAsStateWithLifecycle()
-    Heading("Live chat")
     OutlinedTextField(
         words, settings::setHiddenChatWords, Modifier.fillMaxWidth().padding(top = 12.dp),
         label = { Text("Hide messages with these words") },

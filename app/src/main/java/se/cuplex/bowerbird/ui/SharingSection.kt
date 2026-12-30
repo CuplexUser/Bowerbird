@@ -55,7 +55,6 @@ internal fun BackupSection(app: BowerbirdApp) = Column {
         restoring = it
     }
 
-    Heading("Backup")
     Explanation(
         "A file with your Nest, subscriptions, playlists, watch history and settings, for " +
             "moving to another phone. Sign-ins and downloads are not in it.",
@@ -97,7 +96,6 @@ internal fun AboutSection(app: BowerbirdApp) = Column {
     val clipboard = LocalClipboard.current
     var copied by remember { mutableStateOf(false) }
 
-    Heading("About")
     Explanation("Bowerbird ${BuildConfig.VERSION_NAME} (${BuildConfig.VERSION_CODE})")
     val release = state.available
     if (release != null) {

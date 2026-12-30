@@ -101,9 +101,21 @@ Playing from a playlist creates a queue. At the end of a video, the next one sta
 be played is skipped, in the direction you were going, but after two in a row the player stops and
 shows the error. Something else is wrong then, and going on would only lose your place.
 
-Opening the next video can take several seconds, mostly because YouTube asks the app to wait. The
-previous video stays in the player until then, so the page covers its play button and shows that it is
-loading.
+Opening a video can take several seconds, mostly because YouTube asks the app to wait. So the next one
+is opened in the last minute of the one before it (`openAhead` in `PlayerController`). It is thrown away
+when something else is played, when the picture size changes, or after five minutes, because its
+addresses don't work forever. If opening it ahead fails, it gets all its attempts when it is its turn.
+
+Going on earlier than that still takes the time to open the video. The previous one stays in the player
+until then, so the page covers its play button and shows that it is loading.
+
+## Brightness
+
+In fullscreen, a finger that first rests on the left side of the picture and then moves up or down
+changes the brightness (`Brightness.kt`). The rest is there so that a swipe never changes it by accident.
+Someone who swipes without it gets a hint. After the first success, only a swipe up still gives one,
+because a swipe down also leaves fullscreen.
+It only applies to the app's own window and ends with fullscreen, so the phone's setting stays as it is.
 
 ## Downloads
 

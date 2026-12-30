@@ -5,6 +5,7 @@ import android.content.Context
 import android.net.ConnectivityManager
 import android.net.NetworkCapabilities
 import android.os.PowerManager
+import android.os.SystemClock
 import android.util.Log
 import androidx.media3.common.AudioAttributes
 import androidx.media3.common.C
@@ -18,9 +19,11 @@ import androidx.media3.session.SessionToken
 import com.google.common.util.concurrent.ListenableFuture
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Deferred
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.async
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.flow.MutableStateFlow
@@ -32,6 +35,7 @@ import se.cuplex.bowerbird.model.Video
 import se.cuplex.bowerbird.model.sourceOf
 import se.cuplex.bowerbird.source.OpenedVideo
 import se.cuplex.bowerbird.source.VideoSource
+import java.io.Closeable
 
 data class NowPlaying(
     val video: Video,
@@ -51,6 +55,23 @@ interface WatchListener {
     suspend fun resumePosition(video: Video): Long?
     fun onOpened(opened: OpenedVideo)
     fun onProgress(video: Video, watchedSeconds: Long, positionMs: Long, durationMs: Long?)
+}
+
+private class Found(val opened: OpenedVideo, val isFile: Boolean)
+
+/** The next video in a queue, which is opened while the one before it still plays. */
+private class Ahead(val videoId: String, val maxHeight: Int) {
+    private val since = SystemClock.elapsedRealtime()
+    lateinit var opening: Deferred<Found?>
+    var found: Found? = null
+
+    /** The addresses in an opened video don't work forever. */
+    val isFresh get() = SystemClock.elapsedRealtime() - since < 5 * 60_000L
+
+    fun discard() {
+        opening.cancel()
+        (found?.opened?.media as? Closeable)?.close()
+    }
 }
 
 /** The app's single player. It lives as long as the process, so screens can come and go. */
@@ -89,6 +110,7 @@ class PlayerController(
     private var hiding: Job? = null
     private var controller: ListenableFuture<MediaController>? = null
     private var loading: Job? = null
+    private var ahead: Ahead? = null
     private var attempt = 0
     private var refreshed = false
     private var isFile = false
@@ -130,6 +152,7 @@ class PlayerController(
                 if (!player.isPlaying) continue
                 watchedMs += TICK_MS
                 if (++ticks % 10 == 0) report()
+                openAhead()
             }
         }
     }
@@ -190,6 +213,8 @@ class PlayerController(
     fun close() {
         report()
         loading?.cancel()
+        ahead?.discard()
+        ahead = null
         _queue.value = null
         _quality.value = null
         _state.value = null
@@ -273,17 +298,19 @@ class PlayerController(
         _state.value = NowPlaying(video)
         watchedMsAtLoad = watchedMs
         val source = sources.getValue(sourceOf(video.id))
-        val maxHeight = _quality.value ?: maxHeight(isOnMobileData())
+        val maxHeight = wantedHeight()
         height = maxHeight
+        var early = takeAhead(video, maxHeight).takeIf { startMs == null }
         loading = scope.launch {
             var failure: Exception? = null
             isFile = false
             while (true) {
-                val opened = try {
-                    val saved = if (skipFile) null else openSaved(video)
-                    isFile = saved != null
-                    saved ?: source.open(video.id, attempt, maxHeight)
+                val found = try {
+                    val ready = early?.opening?.await()
+                    early = null
+                    ready ?: find(video, attempt, maxHeight, !skipFile)
                 } catch (e: CancellationException) {
+                    early?.discard()
                     throw e
                 } catch (e: Exception) {
                     // Interrupted for another video, whose attempts are being counted now.
@@ -293,13 +320,15 @@ class PlayerController(
                     attempt++
                     continue
                 }
-                if (opened == null) {
+                if (found == null) {
                     fail(failure)
                     // One video that is gone shouldn't end the music, but without a network or
                     // when a site refuses everything, going on would only lose the place.
                     if (isOnline() && ++failedInARow <= 2) skip(direction)
                     return@launch
                 }
+                val opened = found.opened
+                isFile = found.isFile
                 val start = startMs ?: listener.resumePosition(video)
                 Log.i(TAG, "playing ${video.id} with ${opened.streamLabel} from ${start ?: 0} ms")
                 _state.value = NowPlaying(opened.video, opened)
@@ -320,6 +349,51 @@ class PlayerController(
             }
         }
     }
+
+    private suspend fun find(video: Video, attempt: Int, maxHeight: Int, useFile: Boolean): Found? {
+        if (useFile) openSaved(video)?.let { return Found(it, isFile = true) }
+        return sources.getValue(sourceOf(video.id)).open(video.id, attempt, maxHeight)
+            ?.let { Found(it, isFile = false) }
+    }
+
+    /**
+     * Opens the next video in the queue shortly before its turn. That can take ten seconds, which
+     * would otherwise be a silence between the two.
+     */
+    private fun openAhead() {
+        val next = _queue.value?.next ?: return
+        val duration = player.duration
+        if (duration == C.TIME_UNSET || player.isCurrentMediaItemLive) return
+        if (duration - player.currentPosition > AHEAD_MS) return
+        val maxHeight = wantedHeight()
+        ahead?.let {
+            if (it.videoId == next.id && it.maxHeight == maxHeight && it.isFresh) return
+            it.discard()
+        }
+        val new = Ahead(next.id, maxHeight)
+        ahead = new
+        new.opening = scope.async {
+            try {
+                find(next, attempt = 0, maxHeight, useFile = true).also { new.found = it }
+            } catch (e: CancellationException) {
+                throw e
+            } catch (e: Exception) {
+                Log.w(TAG, "could not open ${next.id} ahead", e)
+                null // It gets all its attempts when it is its turn.
+            }
+        }
+    }
+
+    /** Whatever was opened ahead is either for [video] or no longer of use. */
+    private fun takeAhead(video: Video, maxHeight: Int): Ahead? {
+        val taken = ahead ?: return null
+        ahead = null
+        if (taken.videoId == video.id && taken.maxHeight == maxHeight && taken.isFresh) return taken
+        taken.discard()
+        return null
+    }
+
+    private fun wantedHeight() = _quality.value ?: maxHeight(isOnMobileData())
 
     /** A file doesn't know what goes with it, so that comes later. */
     private suspend fun addRelated(source: VideoSource, opened: OpenedVideo) {
@@ -400,6 +474,7 @@ class PlayerController(
         const val TAG = "BowerbirdPlayer"
         const val LOADING_MS = 60_000L
         const val TICK_MS = 1_000L
+        const val AHEAD_MS = 60_000L
         const val SWITCH_MS = 1_500L
         const val WORKED_FOR_MS = 30_000L
     }
